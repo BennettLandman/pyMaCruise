@@ -7,6 +7,7 @@ from dataclasses import asdict
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import json
+import sys
 from pathlib import Path
 import time
 
@@ -506,7 +507,10 @@ def build_parser() -> argparse.ArgumentParser:
     base_run.add_argument("--atlas-descriptor", required=True, type=Path)
     base_run.add_argument("--maseg", required=True, type=Path, help="same-grid MaSeg labels for cleanup and surface refinement")
     base_run.add_argument("--output-dir", required=True, type=Path)
-    base_run.add_argument("--resume", action="store_true", help="resume from verified stage outputs in run.json")
+    base_run.add_argument(
+        "--resume", action="store_true",
+        help="continue from verified stage outputs in run.json; starts a fresh run if the output folder has no run.json",
+    )
     base_run.add_argument(
         "--n4-estimation-mask", choices=("all", "legacy-otsu"), default="all",
         help="N4 backend policy: all follows the current unmasked ANTs command; legacy-otsu reproduces historical automatic Otsu estimation",
@@ -992,38 +996,42 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Workflow complete: {manifest_path}")
         print(f"Workflow profile: {config.profile.value}")
     elif args.command == "base-run":
-        from pymacruise.base_workflow import BaseRunOptions, run_base_workflow
+        from pymacruise.base_workflow import BaseRunOptions, RunExistsError, run_base_workflow
 
-        manifest_path = run_base_workflow(
-            t1_path=args.t1,
-            brain_mask_path=args.brain_mask,
-            atlas_descriptor=args.atlas_descriptor,
-            maseg_path=args.maseg,
-            output_dir=args.output_dir,
-            resume=args.resume,
-            options=BaseRunOptions(
-                regrid_inputs=args.regrid_inputs,
-                n4_estimation_mask=args.n4_estimation_mask,
-                registration_levels=args.registration_levels,
-                registration_iterations=args.registration_iterations,
-                post_refresh_registration_iterations=args.post_refresh_registration_iterations,
-                registration_max_iterations=args.registration_max_iterations,
-                toads_iterations=args.toads_iterations,
-                toads_axis_order=args.toads_axis_order,
-                dura_iterations=args.dura_iterations,
-                dura_membership_level=args.dura_membership_level,
-                crop_edge_width=args.crop_edge_width,
-                ace_diffusion_iterations=args.ace_diffusion_iterations,
-                gvf_iterations=args.gvf_iterations,
-                tgdm_iterations=args.tgdm_iterations,
-                tgdm_initial_iterations=args.tgdm_initial_iterations,
-                tgdm_inner_iterations=args.tgdm_inner_iterations,
-                tgdm_central_iterations=args.tgdm_central_iterations,
-                wm_iso_level=args.wm_iso_level,
-                ace_use_updated_csf_in_ace=args.ace_use_updated_csf_in_ace,
-                source_faithful_refinement=args.source_faithful_refinement,
-            ),
-        )
+        try:
+            manifest_path = run_base_workflow(
+                t1_path=args.t1,
+                brain_mask_path=args.brain_mask,
+                atlas_descriptor=args.atlas_descriptor,
+                maseg_path=args.maseg,
+                output_dir=args.output_dir,
+                resume=args.resume,
+                options=BaseRunOptions(
+                    regrid_inputs=args.regrid_inputs,
+                    n4_estimation_mask=args.n4_estimation_mask,
+                    registration_levels=args.registration_levels,
+                    registration_iterations=args.registration_iterations,
+                    post_refresh_registration_iterations=args.post_refresh_registration_iterations,
+                    registration_max_iterations=args.registration_max_iterations,
+                    toads_iterations=args.toads_iterations,
+                    toads_axis_order=args.toads_axis_order,
+                    dura_iterations=args.dura_iterations,
+                    dura_membership_level=args.dura_membership_level,
+                    crop_edge_width=args.crop_edge_width,
+                    ace_diffusion_iterations=args.ace_diffusion_iterations,
+                    gvf_iterations=args.gvf_iterations,
+                    tgdm_iterations=args.tgdm_iterations,
+                    tgdm_initial_iterations=args.tgdm_initial_iterations,
+                    tgdm_inner_iterations=args.tgdm_inner_iterations,
+                    tgdm_central_iterations=args.tgdm_central_iterations,
+                    wm_iso_level=args.wm_iso_level,
+                    ace_use_updated_csf_in_ace=args.ace_use_updated_csf_in_ace,
+                    source_faithful_refinement=args.source_faithful_refinement,
+                ),
+            )
+        except RunExistsError as error:
+            print(f"pymacruise base-run: error: {error}", file=sys.stderr)
+            return 2
         print(f"Base run complete: {manifest_path} (inspect stage checks and TOADS stop metadata)")
     elif args.command == "base-native-export":
         from pymacruise.base_native_export import export_base_native_outputs

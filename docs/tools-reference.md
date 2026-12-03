@@ -830,7 +830,9 @@ options:
   --maseg MASEG         same-grid MaSeg labels for cleanup and surface
                         refinement
   --output-dir OUTPUT_DIR
-  --resume              resume from verified stage outputs in run.json
+  --resume              continue from verified stage outputs in run.json;
+                        starts a fresh run if the output folder has no
+                        run.json
   --n4-estimation-mask {all,legacy-otsu}
                         N4 backend policy: all follows the current unmasked
                         ANTs command; legacy-otsu reproduces historical

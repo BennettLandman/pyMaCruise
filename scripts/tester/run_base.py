@@ -48,8 +48,13 @@ def main(argv=None):
     for name in ('T1.nii.gz','brain_mask.nii.gz','MaSeg.nii.gz'):
         if not (inputs/name).is_file():parser.error(f'Missing input: {inputs/name}')
     if output.exists() and any(output.iterdir()) and not args.resume:
+        manifest=output/'run.json'
+        if manifest.is_file():
+            try:status=json.loads(manifest.read_text()).get('status')
+            except (OSError,ValueError):status=None
+            state={'complete':'a completed run','running':'a run that was started but did not finish','failed':'a run that stopped with an error'}.get(status,'an earlier run')
+            parser.error(f'{output} already holds {state}. Rerun with --resume to continue it (same package and settings), or use a fresh output folder.')
         parser.error('Use a fresh output folder; --resume is only for the same package/settings run.')
-    if args.resume and not (output/'run.json').is_file():parser.error('No run.json exists to resume.')
     release=json.loads((BUNDLE/'release.json').read_text())
     for key in THREADS:os.environ[key]='1'
     os.environ.pop('PYTHONPATH',None);os.environ['PYTHONNOUSERSITE']='1';os.environ['PYTHONUNBUFFERED']='1'

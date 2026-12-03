@@ -121,6 +121,22 @@ and flips, while oblique direction cosines are ignored. No interpolation is
 performed; the manifest records this geometry mode. The run uses the required
 user-provided T1-grid mask and does not invoke BET or SPECTRE.
 
+The brain mask and MaSeg must share the T1 shape, and their RAS affines must
+agree with the T1 affine within 1e-4 (absolute, per matrix element). Files
+written by different tools often differ from the T1 header by ~1e-5. Within
+that tolerance the workflow adopts the T1 affine for the mask and MaSeg
+without changing voxel data. It records the largest difference per input
+under `input_affine_harmonization` in `run.json`, and writes any adjusted
+copies under `resources/`. Larger differences are rejected as a grid mismatch.
+
+`run.json` makes a run restartable. Without `--resume`, an output folder that
+already holds `run.json` is refused with exit status 2; the message says
+whether the earlier run completed or stopped partway. With `--resume`, verified
+stages are skipped and the rest are recomputed in fresh attempt directories.
+If the folder has no `run.json` yet, `--resume` starts a fresh run, so a batch
+or requeued job can always pass `--resume`. A resume with different inputs,
+settings, or code is still refused.
+
 BASE defaults use the full selected-source numerical profile: registration
 levels/iterations 4/50, post-refresh/max registration 5/5, TOADS 50, Dura 5,
 ACE diffusion 25, GVF 200, TGDM initial/inner/central 6/4/7, WM iso-level 0.5,

@@ -177,3 +177,14 @@ def test_paired_review_refuses_unknown_original_surface_convention(review_case,t
     with pytest.raises(ValueError,match='does not map'):
         load('prepare_review').prepare(run,source,tmp_path/'review')
     assert not (tmp_path/'review').exists()
+
+
+def test_launcher_points_a_stopped_run_at_resume(tmp_path,capsys):
+    module=load('run_base');inputs=tmp_path/'inputs';inputs.mkdir();output=tmp_path/'out';output.mkdir()
+    for name in ('T1.nii.gz','brain_mask.nii.gz','MaSeg.nii.gz'):(inputs/name).write_bytes(b'')
+    (output/'run.json').write_text('{"status":"running"}')
+    with pytest.raises(SystemExit) as stopped:
+        module.main(['--input-dir',str(inputs),'--output-dir',str(output)])
+    assert stopped.value.code==2
+    error=capsys.readouterr().err
+    assert 'started but did not finish' in error and '--resume' in error

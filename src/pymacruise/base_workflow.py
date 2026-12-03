@@ -31,6 +31,44 @@ from pymacruise.image_io import (
 )
 
 
+# Same-grid inputs whose affines agree with the T1 within this absolute
+# tolerance are accepted and stamped with the T1 affine; anything further apart
+# is a different grid and is rejected.
+INPUT_GRID_AFFINE_ATOL = 1e-4
+
+
+class RunExistsError(FileExistsError):
+    """An output directory already holds a run and ``resume`` was not requested."""
+
+
+def _adopt_reference_affine(
+    image: nib.spatialimages.SpatialImage,
+    reference: nib.spatialimages.SpatialImage,
+) -> nib.spatialimages.SpatialImage:
+    """Return ``image`` voxels unchanged on exactly the ``reference`` affine.
+
+    Callers must already have verified that both images share the grid within
+    :data:`INPUT_GRID_AFFINE_ATOL`. Writers round header affines independently,
+    so masks and labels derived from a T1 often differ from it by ~1e-5 mm;
+    stamping the T1 affine keeps every downstream same-grid check exact.
+    """
+    data = np.asanyarray(image.dataobj)
+    header = image.header.copy()
+    header.set_data_dtype(data.dtype)
+    header.set_slope_inter(None, None)
+    output = nib.Nifti1Image(data, reference.affine, header=header)
+    if isinstance(reference, (nib.Nifti1Image, nib.Nifti2Image)):
+        _, qcode = reference.get_qform(coded=True)
+        _, scode = reference.get_sform(coded=True)
+    else:
+        qcode, scode = 0, 1
+    output.set_qform(reference.affine if qcode else None, code=int(qcode), strip_shears=True)
+    output.set_sform(reference.affine, code=int(scode) if scode else 1)
+    if not np.array_equal(output.affine, reference.affine):
+        raise ValueError("Could not stamp the T1 affine onto a same-grid input")
+    return output
+
+
 class _TeeTextIO:
     """Capture stage output in memory while persisting it as the stage runs."""
 
@@ -324,13 +362,36 @@ def run_base_workflow(
     raw_mask = nib.load(str(brain_mask_path))
     reference = normalize_image_to_ras(raw_reference, source_name="base workflow T1")
     mask = normalize_image_to_ras(raw_mask, source_name="base workflow brain mask")
-    if reference.shape != mask.shape or not np.allclose(reference.affine, mask.affine, rtol=0, atol=1e-4):
+    if reference.shape != mask.shape or not np.allclose(
+        reference.affine, mask.affine, rtol=0, atol=INPUT_GRID_AFFINE_ATOL
+    ):
         raise ValueError("Brain mask must match the input T1 grid")
     raw_maseg = nib.load(str(maseg_path))
     maseg_image = normalize_image_to_ras(raw_maseg, source_name="base workflow MaSeg")
     maseg_values = np.asanyarray(maseg_image.dataobj)
-    if maseg_image.shape != reference.shape or not np.allclose(maseg_image.affine, reference.affine, rtol=0, atol=1e-4):
+    if maseg_image.shape != reference.shape or not np.allclose(
+        maseg_image.affine, reference.affine, rtol=0, atol=INPUT_GRID_AFFINE_ATOL
+    ):
         raise ValueError("MaSeg input must match the input T1 grid")
+    # Within tolerance, stamp the T1 affine onto the mask and MaSeg so that
+    # orientation-only conversion and the stage CLIs see one exact grid.
+    affine_harmonization: dict[str, float] = {}
+    for role, image in (("brain_mask", mask), ("maseg", maseg_image)):
+        if not np.array_equal(image.affine, reference.affine):
+            affine_harmonization[role] = float(np.max(np.abs(image.affine - reference.affine)))
+    if affine_harmonization:
+        print(
+            "Base workflow: adopting the T1 affine for "
+            + ", ".join(
+                f"{role} (max |difference| {difference:.3g})"
+                for role, difference in affine_harmonization.items()
+            )
+            + "; voxel data are unchanged."
+        )
+        if "brain_mask" in affine_harmonization:
+            mask = _adopt_reference_affine(mask, reference)
+        if "maseg" in affine_harmonization:
+            maseg_image = _adopt_reference_affine(maseg_image, reference)
     if not has_finite_integer_values(maseg_values):
         raise ValueError("MaSeg input must contain finite integer labels")
     if not reference.shape or len(reference.shape) != 3:
@@ -410,10 +471,24 @@ def run_base_workflow(
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_dir / "run.json"
     if manifest_path.exists() and not resume:
-        raise FileExistsError(f"Run manifest exists; use --resume to continue: {manifest_path}")
+        try:
+            previous_status = json.loads(manifest_path.read_text(encoding="utf-8")).get("status")
+        except (OSError, ValueError):
+            previous_status = None
+        state = {
+            "complete": "a completed run",
+            "running": "a run that was started but did not finish (or is still running)",
+            "failed": "a run that stopped with an error",
+        }.get(previous_status, "an earlier run")
+        raise RunExistsError(
+            f"{output_dir} already holds {state} ({manifest_path.name}). "
+            "Rerun the same command with --resume to continue it, "
+            "or choose a new --output-dir for an independent run."
+        )
 
     regridded_resources: list[dict[str, Any]] = []
     orientation_only_resources: list[dict[str, Any]] = []
+    harmonized_resources: list[dict[str, Any]] = []
     if options.regrid_inputs and not is_axis_aligned_ras_grid(reference):
         print(
             "Base workflow: regridding oblique RAS T1, brain mask, and MaSeg "
@@ -496,6 +571,22 @@ def run_base_workflow(
             reference, mask, maseg_image = (
                 orientation_images["t1"], orientation_images["brain_mask"], orientation_images["maseg"]
             )
+    if affine_harmonization and not regridded_resources and not orientation_only_resources:
+        # Stage CLIs read paths; give them the harmonized mask/MaSeg files.
+        harmonized_dir = output_dir / "resources" / "affine-harmonized-inputs"
+        harmonized_dir.mkdir(parents=True, exist_ok=True)
+        if "brain_mask" in affine_harmonization:
+            brain_mask_path = harmonized_dir / "BrainMask.nii.gz"
+            save_nifti_ras(mask, brain_mask_path)
+            harmonized_resources.append(
+                {"role": "brain_mask", "path": str(brain_mask_path), "sha256": _sha256(brain_mask_path)}
+            )
+        if "maseg" in affine_harmonization:
+            maseg_path = harmonized_dir / "MaSeg.nii.gz"
+            save_nifti_ras(maseg_image, maseg_path)
+            harmonized_resources.append(
+                {"role": "maseg", "path": str(maseg_path), "sha256": _sha256(maseg_path)}
+            )
     run_atlas = _materialize_dura_atlas(atlas_descriptor, output_dir / "resources" / "dura-atlas")
     materialized_audit = run_atlas.parent / "CONVERSION_AUDIT.json"
     if manifest_path.exists():
@@ -526,7 +617,7 @@ def run_base_workflow(
             )
     else:
         if resume:
-            raise FileNotFoundError(f"Cannot resume; no run manifest exists: {manifest_path}")
+            print(f"Resume: no {manifest_path.name} in {output_dir}; starting a fresh run.")
         manifest = {
             **signature_payload,
             "run_signature": signature,
@@ -546,6 +637,7 @@ def run_base_workflow(
                 {"path": str(run_atlas), "sha256": _sha256(run_atlas)},
                 *regridded_resources,
                 *orientation_only_resources,
+                *harmonized_resources,
                 *(
                     [{"path": str(materialized_audit), "sha256": _sha256(materialized_audit)}]
                     if materialized_audit.is_file()
@@ -558,6 +650,7 @@ def run_base_workflow(
         {"path": str(run_atlas), "sha256": _sha256(run_atlas)},
         *regridded_resources,
         *orientation_only_resources,
+        *harmonized_resources,
         *(
             [{"path": str(materialized_audit), "sha256": _sha256(materialized_audit)}]
             if materialized_audit.is_file()
@@ -568,6 +661,10 @@ def run_base_workflow(
         "resampled-to-orthogonal-RAS" if options.regrid_inputs
         else "axis-permute-flip-and-discard-obliquity-without-interpolation"
     )
+    manifest["input_affine_harmonization"] = {
+        "tolerance": INPUT_GRID_AFFINE_ATOL,
+        "adopted_t1_affine_max_abs_difference": affine_harmonization,
+    }
     if manifest.get("implementation_signature") != implementation_signature:
         previous_signature = manifest.get("implementation_signature")
         if previous_signature is not None:

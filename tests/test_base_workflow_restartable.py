@@ -408,3 +408,136 @@ def test_base_run_uses_orientation_only_ras_grid_when_regridding_is_disabled(tmp
         np.asarray(oriented_images["T1.nii.gz"].dataobj), np.asarray(expected.dataobj)
     )
     assert manifest["stages"]["n4"]["status"] == "failed"
+
+
+def _write_base_inputs(tmp_path: Path, *, t1_affine: np.ndarray, other_affine: np.ndarray) -> dict[str, Path]:
+    paths = {
+        "t1": tmp_path / "t1.nii.gz",
+        "mask": tmp_path / "mask.nii.gz",
+        "maseg": tmp_path / "maseg.nii.gz",
+    }
+    nib.save(nib.Nifti1Image(np.asarray(nib.load(str(FIXTURE / "t1.nii.gz")).dataobj), t1_affine), paths["t1"])
+    nib.save(
+        nib.Nifti1Image(np.asarray(nib.load(str(FIXTURE / "brain-mask.nii.gz")).dataobj), other_affine),
+        paths["mask"],
+    )
+    nib.save(nib.Nifti1Image(np.asarray(nib.load(str(MASEG)).dataobj), other_affine), paths["maseg"])
+    return paths
+
+
+def _oblique_affine() -> np.ndarray:
+    angle = np.deg2rad(8.0)
+    rotation = np.array(
+        [[np.cos(angle), -np.sin(angle), 0.0], [np.sin(angle), np.cos(angle), 0.0], [0.0, 0.0, 1.0]]
+    )
+    affine = nib.load(str(FIXTURE / "t1.nii.gz")).affine.copy()
+    affine[:3, :3] = rotation @ affine[:3, :3]
+    return affine
+
+
+def _stop_at_n4(command: list[str]) -> None:
+    assert command[0] == "n4"
+    raise RuntimeError("stopped before n4")
+
+
+@pytest.mark.parametrize("perturb", ["origin", "direction"], ids=["origin", "direction"])
+def test_base_run_adopts_t1_affine_for_near_identical_mask_and_maseg(tmp_path, monkeypatch, perturb) -> None:
+    # Reported data: mask/MaSeg affines differed from the T1 by ~1.5e-5, which
+    # passed the 1e-4 grid check but failed after orientation-only conversion.
+    t1_affine = _oblique_affine()
+    other = t1_affine.copy()
+    if perturb == "origin":
+        other[:3, 3] += 1.5e-5
+    else:
+        other[:3, :3] += 1.5e-5
+    paths = _write_base_inputs(tmp_path, t1_affine=t1_affine, other_affine=other)
+    monkeypatch.setattr(base_workflow_module, "cli_main", _stop_at_n4)
+    output = tmp_path / "run"
+    with pytest.raises(RuntimeError, match="stopped before n4"):
+        run_base_workflow(
+            t1_path=paths["t1"], brain_mask_path=paths["mask"], atlas_descriptor=ATLAS,
+            maseg_path=paths["maseg"], output_dir=output,
+        )
+    manifest = json.loads((output / "run.json").read_text())
+    differences = manifest["input_affine_harmonization"]["adopted_t1_affine_max_abs_difference"]
+    assert set(differences) == {"brain_mask", "maseg"}
+    assert all(0 < value < 1e-4 for value in differences.values())
+    oriented = {
+        Path(item["path"]).name: nib.load(item["path"])
+        for item in manifest["derived_resources"] if "orientation-only-inputs" in item["path"]
+    }
+    for name in ("BrainMask.nii.gz", "MaSeg.nii.gz"):
+        np.testing.assert_array_equal(oriented[name].affine, oriented["T1.nii.gz"].affine)
+    np.testing.assert_array_equal(
+        np.asarray(oriented["MaSeg.nii.gz"].dataobj),
+        np.asarray(nib.as_closest_canonical(nib.load(str(paths["maseg"]))).dataobj),
+    )
+
+
+def test_base_run_writes_harmonized_inputs_for_axis_aligned_ras(tmp_path, monkeypatch) -> None:
+    t1_affine = nib.load(str(FIXTURE / "t1.nii.gz")).affine.copy()
+    assert nib.aff2axcodes(t1_affine) == ("R", "A", "S")
+    other = t1_affine.copy()
+    other[:3, 3] += 1.5e-5
+    paths = _write_base_inputs(tmp_path, t1_affine=t1_affine, other_affine=other)
+    monkeypatch.setattr(base_workflow_module, "cli_main", _stop_at_n4)
+    output = tmp_path / "run"
+    with pytest.raises(RuntimeError, match="stopped before n4"):
+        run_base_workflow(
+            t1_path=paths["t1"], brain_mask_path=paths["mask"], atlas_descriptor=ATLAS,
+            maseg_path=paths["maseg"], output_dir=output,
+        )
+    manifest = json.loads((output / "run.json").read_text())
+    harmonized = [item for item in manifest["derived_resources"] if "affine-harmonized-inputs" in item["path"]]
+    assert {item["role"] for item in harmonized} == {"brain_mask", "maseg"}
+    for item in harmonized:
+        np.testing.assert_array_equal(nib.load(item["path"]).affine, t1_affine)
+
+
+def test_base_run_still_rejects_affines_beyond_grid_tolerance(tmp_path) -> None:
+    t1_affine = _oblique_affine()
+    other = t1_affine.copy()
+    other[:3, 3] += 5e-4
+    paths = _write_base_inputs(tmp_path, t1_affine=t1_affine, other_affine=other)
+    with pytest.raises(ValueError, match="Brain mask must match the input T1 grid"):
+        run_base_workflow(
+            t1_path=paths["t1"], brain_mask_path=paths["mask"], atlas_descriptor=ATLAS,
+            maseg_path=paths["maseg"], output_dir=tmp_path / "run",
+        )
+
+
+def test_base_run_restart_is_explicit_and_resume_is_idempotent(tmp_path, monkeypatch, capsys) -> None:
+    affine = nib.load(str(FIXTURE / "t1.nii.gz")).affine
+    paths = _write_base_inputs(tmp_path, t1_affine=affine, other_affine=affine)
+    monkeypatch.setattr(base_workflow_module, "cli_main", _stop_at_n4)
+    output = tmp_path / "run"
+    arguments = [
+        "base-run", "--t1", str(paths["t1"]), "--brain-mask", str(paths["mask"]),
+        "--maseg", str(paths["maseg"]), "--atlas-descriptor", str(ATLAS), "--output-dir", str(output),
+    ]
+    # --resume on a folder with no run.json starts a fresh run.
+    with pytest.raises(RuntimeError, match="stopped before n4"):
+        main([*arguments, "--resume"])
+    assert "starting a fresh run" in capsys.readouterr().out
+    assert (output / "run.json").is_file()
+
+    # Without --resume, the stopped run is refused with a clear message and exit 2.
+    assert main(arguments) == 2
+    error = capsys.readouterr().err
+    assert "stopped with an error" in error and "--resume" in error
+    # A killed process never records "failed"; its manifest still says running.
+    manifest = json.loads((output / "run.json").read_text())
+    manifest["status"] = "running"
+    (output / "run.json").write_text(json.dumps(manifest))
+    assert main(arguments) == 2
+    assert "did not finish" in capsys.readouterr().err
+    with pytest.raises(base_workflow_module.RunExistsError):
+        run_base_workflow(
+            t1_path=paths["t1"], brain_mask_path=paths["mask"], atlas_descriptor=ATLAS,
+            maseg_path=paths["maseg"], output_dir=output,
+        )
+
+    # With --resume, the same command continues the crashed run.
+    with pytest.raises(RuntimeError, match="stopped before n4"):
+        main([*arguments, "--resume"])
+    assert "starting a fresh run" not in capsys.readouterr().out

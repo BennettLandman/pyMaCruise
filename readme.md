@@ -136,10 +136,12 @@ stage outputs and skips valid checkpoints. A fresh run needs a fresh output fold
   failure. Keep it in the log. Working-stage intermediates use their recorded
   working T1; the final native exports restore the original input grid and
   oblique directions, so use the original T1 for their overlays.
-- **`Run already exists` / output folder is not empty:** Use `--resume` only to
-  continue the same run with the same inputs, settings, and checkout. Choose a
-  new output folder for an independent run. Do not delete or overwrite a run
-  before saving its logs and results.
+- **`already holds ... run` / output folder is not empty:** The folder holds
+  an earlier run, including one that crashed or was interrupted. Rerun with
+  `--resume` to continue the same run with the same inputs, settings, and
+  checkout. Choose a new output folder for an independent run. `--resume` on a
+  folder with no `run.json` starts a fresh run. Do not delete or overwrite a
+  run before saving its logs and results.
 - **Resume signature or checkpoint verification error:** Inputs, options,
   assets, code, or a saved output changed. Return to the original checkout and
   use the original command. If you intended a different experiment, start it in
@@ -153,9 +155,11 @@ stage outputs and skips valid checkpoints. A fresh run needs a fresh output fold
   [N4 troubleshooting commands](docs/testing/python-base-checks.md#troubleshoot-a-silent-stop-at-n4).
 - **Grid/geometry mismatch, invalid mask, or missing-file error:** Check that
   T1, MaSeg, and brain mask are the matching case, that the mask is binary, and
-  that the images share the required T1 grid. Do not silence the check by
-  changing headers or resampling labels manually; include the exact command
-  and error text in the report.
+  that the images share the required T1 grid. Affine differences up to 1e-4
+  are accepted, and the mask and MaSeg adopt the T1 affine (recorded in
+  `run.json`). Do not silence a larger mismatch by changing headers or
+  resampling labels manually; include the exact command and error text in the
+  report.
 - **TOADS reached its iteration limit / `converged: false`:** This describes
   the algorithm's stopping condition; by itself it does not mean the program
   crashed. Record the stage, stop reason, iteration count, and final `status`
