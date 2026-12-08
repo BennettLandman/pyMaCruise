@@ -55,6 +55,15 @@ No actual imaging data are used.
 The wrappers' default level-set-subtraction thickness is not a Laplace or
 streamline solution despite `lambda` and `stepSize` parameters being present;
 those settings are accepted by the generic Java solver interface but do not
-alter this selected method. Surface thickness is a symmetric closest-surface
-distance, not normal-ray thickness. Rendering, visualization, and viewer-only
+alter this selected method. Surface thickness is a closest-surface
+distance, not normal-ray thickness. Two summaries are reported. The original
+MaCRUISE `mean_thickness` is the plain mean of the one-sided
+`distance_inner_to_outer_mm` over all inner vertices (its `whole_thickness`
+array); running `closest_point_thickness` on the original's own inner/outer
+meshes reproduces `whole_thickness` exactly on two in vivo scans. That mean is
+written as `surface_thickness_inner_to_outer` (`surface_inner_to_outer` in
+PLUS metrics) and is the quantity to compare with original results. The
+symmetric `mean_thickness_mm` (outbound and return distance averaged, nonzero
+vertices only) remains as `surface_thickness`/`surface` for backward
+compatibility; on real brains it is typically 10–16% lower. Rendering, visualization, and viewer-only
 ASC export remain excluded.

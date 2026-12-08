@@ -164,5 +164,16 @@ def test_base_surface_thickness_output_format(tmp_path, format):
                  "--output-dir", str(output), "--surface-format", format,
                  "--provenance", str(provenance)]) == 0
     surface = output / f"inner_surface_thickness.{format}"
-    assert "mean_thickness_mm" in read_surface(surface).point_data
+    point_data = read_surface(surface).point_data
+    assert "mean_thickness_mm" in point_data
+    summary = json.loads((output / "thickness_summary.json").read_text())
+    one_sided = np.asarray(point_data["distance_inner_to_outer_mm"], dtype=np.float64)
+    entry = summary["surface_thickness_inner_to_outer"]
+    assert entry["point_data_field"] == "distance_inner_to_outer_mm"
+    assert entry["vertex_count"] == one_sided.size
+    assert entry["mean_mm"] == pytest.approx(one_sided.mean(), abs=1e-6)
+    assert entry["standard_deviation_mm"] == pytest.approx(one_sided.std(ddof=1), abs=1e-6)
+    # The symmetric entry is kept for backward compatibility.
+    assert summary["surface_thickness"]["point_data_field"] == "mean_thickness_mm"
+    assert summary["surface_thickness"]["nonzero_vertex_count"] > 0
     assert json.loads(provenance.read_text())["outputs"]["inner_surface_with_thickness"] == str(surface)

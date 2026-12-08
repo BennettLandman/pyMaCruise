@@ -243,15 +243,28 @@ def compare(args) -> dict:
     mat_path = source / 'Thickness/target_image_GMimg_innerVol_thickness.mat'
     if not mat_path.is_file():
         raise ValueError(f'Missing external surface thickness MAT file: {mat_path}')
-    scalar_mesh = read_legacy_vtk(active('surface-thickness', 'inner_surface_thickness.vtk'), input_frame='RAS')
+    scalar_path = active('surface-thickness', 'inner_surface_thickness.vtk')
+    scalar_mesh = read_legacy_vtk(scalar_path, input_frame='RAS')
     src_sample = loadmat(mat_path)['whole_thickness'].ravel()
-    py_sample = scalar_mesh.point_data['mean_thickness_mm']
+    # The original's whole_thickness is the one-sided closest-point distance
+    # from each inner vertex to the outer surface (all inner vertices). The
+    # matching Python field is distance_inner_to_outer_mm, not the symmetric
+    # mean_thickness_mm average of the outbound and return distances.
+    if 'distance_inner_to_outer_mm' not in scalar_mesh.point_data:
+        raise ValueError('Python inner thickness mesh lacks distance_inner_to_outer_mm point data')
+    py_sample = scalar_mesh.point_data['distance_inner_to_outer_mm']
     src_inner = read_legacy_vtk(source / 'Surfaces/target_image_GMimg_innerSurf.vtk', input_frame='RAS')
     if len(src_sample) != len(src_inner.vertices):
         raise ValueError('External surface thickness sample count differs from the inner mesh')
+    src_summary, py_summary = summary(src_sample), summary(py_sample)
     report['comparisons']['surface_thickness'] = {
         'external_file': str(mat_path), 'external_sha256': sha256(mat_path),
-        'external_distribution': summary(src_sample), 'python_distribution': summary(py_sample),
+        'external_field': 'whole_thickness',
+        'python_file': str(scalar_path), 'python_sha256': sha256(scalar_path),
+        'python_field': 'distance_inner_to_outer_mm',
+        'definition': 'one-sided closest-point distance from each inner vertex to the outer surface, over all inner vertices',
+        'external_distribution': src_summary, 'python_distribution': py_summary,
+        'mean_difference_mm': py_summary['mean_mm'] - src_summary['mean_mm'],
         'vertexwise_comparison': 'unverified; independently generated meshes have no established vertex correspondence',
     }
     report['segmentation_and_surface_gates_passed'] = all(

@@ -192,9 +192,23 @@ selected closest-point thickness values on the inner surface. Mesh point
 coordinates are RAS+ millimetres; the thickness volume is RAS `.nii.gz`.
 Surface outputs default to VTK; `--surface-format gii` selects GIFTI.
 `thickness_summary.json` records means, sample standard deviations,
-crossing/nonzero counts, and the source-derived JIST connectivity-18 surface
+crossing/vertex counts, and the source-derived JIST connectivity-18 surface
 method. Undefined summary values are represented as JSON `null`. This
 command does not render surfaces or create viewer-specific files.
+
+The inner-surface mesh carries three closest-point fields:
+`distance_inner_to_outer_mm` (each inner vertex to the nearest point on the
+outer surface), `distance_outer_to_inner_mm` (from that outer point back to the
+inner surface), and `mean_thickness_mm` (their average). The summary reports
+two surface statistics:
+
+| Entry | Field | Vertices | Meaning |
+| --- | --- | --- | --- |
+| `surface_thickness_inner_to_outer` | `distance_inner_to_outer_mm` | all inner vertices (`vertex_count`) | Matches the original MaCRUISE: its `Thickness/*_thickness.mat` stores this field as `whole_thickness` and reports its plain mean as `mean_thickness`. Use this entry to compare with original MaCRUISE results. |
+| `surface_thickness` | `mean_thickness_mm` | nonzero vertices (`nonzero_vertex_count`) | Symmetric PyMaCRUISE statistic, kept for backward compatibility. On real brains it is typically 10–16% lower than the original's mean. |
+
+Both entries use the sample (n−1) standard deviation. Each entry names its
+point-data field in `point_data_field`.
 
 ## `pymacruise topology-correct`
 
@@ -547,7 +561,10 @@ pymacruise thickness-surface --inner INNER.vtk --outer OUTER.vtk \
 Inputs may be GIFTI `.surf.gii` or triangular ASCII legacy VTK with a declared RAS/LPS frame.
 Outputs accept `.vtk` or `.gii`.
 Writes closest-surface point measurements into output meshes and prints
-summary statistics. Supply `--central` and `--central-output` together.
+summary statistics: the symmetric `mean_thickness_mm` mean over nonzero
+vertices, then the original-MaCRUISE-compatible `distance_inner_to_outer_mm`
+mean over all inner vertices (see `base-surface-thickness`). Supply
+`--central` and `--central-output` together.
 
 ## Not currently exposed as complete tools
 
@@ -1025,7 +1042,7 @@ compressed `.nii.gz` file beside the descriptor using its relative paths.
 Omitting this option retains the prior LesionTOADS-only chain and does not
 claim that the selected MATLAB PLUS source sequence is complete. The selected target is now `ibsr11objV3`. Native source assets are bundled and `scripts/prepare_plus_testing.py` creates the compatible Python descriptor and its RAS NIfTIs. This data conversion is implemented; full original-versus-Python AtlasEM agreement remains unverified.
 
-Images are compressed NIfTI in RAS. Outputs include preprocessed T1/FLAIR and channel-last modalities; with `--atlasem-descriptor`, AtlasEM memberships, Dura products, and Dura-conditioned T1/FLAIR; atlas-aligned/recropped state; registered LesionTOADS products; Dura channels; and native-T1 transfer products. The auxiliary native CSF channel is retained for the plus-file API; selected GM, WM-fill, and WM-mask inputs use nearest-neighbor physical-affine transfer. This is a geometry-aware Python substitute for the selected JIST orientation-transfer boundary; arbitrary-grid numerical equivalence has not been established. MaSeg creates the selected cortical masks, then the plus continuation writes inner/central/outer level sets, RAS-mm VTK surfaces, volume thickness, JSON metrics, and the selected V3 `SEG_refine.nii.gz` final MaSeg refinement. The selected `MaTGDMcrop` call does not receive its optional brain-mask level set; the required user brain mask remains used for preprocessing/cropping. If a synthetic case has no valid volume-thickness crossings, unavailable summary statistics are JSON `null` with `available: false`; this is distinct from a measured zero thickness. A PLUS-specific external comparison protocol and synthetic-tested product comparator are in [the PLUS comparison handoff](testing/full-plus-walkthrough.md); fresh selected-atlas end-to-end execution and its external output layout remain unverified.
+Images are compressed NIfTI in RAS. Outputs include preprocessed T1/FLAIR and channel-last modalities; with `--atlasem-descriptor`, AtlasEM memberships, Dura products, and Dura-conditioned T1/FLAIR; atlas-aligned/recropped state; registered LesionTOADS products; Dura channels; and native-T1 transfer products. The auxiliary native CSF channel is retained for the plus-file API; selected GM, WM-fill, and WM-mask inputs use nearest-neighbor physical-affine transfer. This is a geometry-aware Python substitute for the selected JIST orientation-transfer boundary; arbitrary-grid numerical equivalence has not been established. MaSeg creates the selected cortical masks, then the plus continuation writes inner/central/outer level sets, RAS-mm VTK surfaces, volume thickness, JSON metrics (`surface_inner_to_outer` is the original-MaCRUISE-compatible one-sided surface thickness; `surface` is the symmetric statistic described under `base-surface-thickness`), and the selected V3 `SEG_refine.nii.gz` final MaSeg refinement. The selected `MaTGDMcrop` call does not receive its optional brain-mask level set; the required user brain mask remains used for preprocessing/cropping. If a synthetic case has no valid volume-thickness crossings, unavailable summary statistics are JSON `null` with `available: false`; this is distinct from a measured zero thickness. A PLUS-specific external comparison protocol and synthetic-tested product comparator are in [the PLUS comparison handoff](testing/full-plus-walkthrough.md); fresh selected-atlas end-to-end execution and its external output layout remain unverified.
 
 Options include `--crop-padding`, `--init-align-iterations`, `--pyramid-levels`, `--lesion-iterations`, `--first-thinning-limit`, `--first-thinning-volume-ratio`, `--max-distance` (default `1e-4`), `--loop-convergence-threshold` (defaults to `--max-distance`), `--n-iter-max` (default `99`), `--loop-thinning-limit`, and `--max-passes` (default `99`). `plus-full-run` runs until terminal convergence or the configured iteration ceiling; use an explicit smaller `--max-passes` for a restartable bounded segment. `--finite-zero-variance` opts out of the source-faithful NaN behavior for zero-variance terms. `--dura-transfer-mode` defaults to `physical-affine`; select `jist-unchanged` to preserve Dura source extents/values, assign the reference header, and crop by full-grid MaSeg bounds with padding.
 

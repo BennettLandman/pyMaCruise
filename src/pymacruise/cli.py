@@ -2540,6 +2540,12 @@ def main(argv: list[str] | None = None) -> int:
             f"SD={result.standard_deviation_mm:.8g} mm, "
             f"nonzero_vertices={result.nonzero_vertex_count}"
         )
+        print(
+            f"Mean inner-to-outer thickness (original MaCRUISE mean_thickness)="
+            f"{result.inner_to_outer_mean_mm:.8g} mm, "
+            f"SD={result.inner_to_outer_standard_deviation_mm:.8g} mm, "
+            f"vertices={result.vertex_count}"
+        )
         surface_outputs: dict[str, Path] = {"inner_surface_with_measurements": args.inner_output}
         if args.central_output is not None:
             surface_outputs["central_surface_with_measurements"] = args.central_output
@@ -2614,9 +2620,23 @@ def main(argv: list[str] | None = None) -> int:
             },
             "surface_thickness": {
                 "method": "symmetric closest-point distance from inner to outer surface",
+                "point_data_field": "mean_thickness_mm",
                 "mean_mm": finite_or_none(surface_result.mean_mm),
                 "standard_deviation_mm": finite_or_none(surface_result.standard_deviation_mm),
                 "nonzero_vertex_count": surface_result.nonzero_vertex_count,
+            },
+            "surface_thickness_inner_to_outer": {
+                "method": (
+                    "one-sided closest-point distance from each inner vertex to the outer "
+                    "surface, averaged over all inner vertices (original MaCRUISE "
+                    "whole_thickness / mean_thickness)"
+                ),
+                "point_data_field": "distance_inner_to_outer_mm",
+                "mean_mm": finite_or_none(surface_result.inner_to_outer_mean_mm),
+                "standard_deviation_mm": finite_or_none(
+                    surface_result.inner_to_outer_standard_deviation_mm
+                ),
+                "vertex_count": surface_result.vertex_count,
             },
         }
         summary_path = outputs["summary"]

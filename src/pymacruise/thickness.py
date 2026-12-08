@@ -45,13 +45,25 @@ class ThicknessVolumeResult:
 
 @dataclass(frozen=True)
 class SurfaceThicknessResult:
-    """Vertexwise closest-point thickness fields on CRUISE surfaces."""
+    """Vertexwise closest-point thickness fields on CRUISE surfaces.
+
+    ``mean_mm``, ``standard_deviation_mm`` and ``nonzero_vertex_count``
+    summarise the symmetric ``mean_thickness_mm`` field (inner-to-outer and
+    return distance averaged) over its nonzero vertices. The
+    ``inner_to_outer_*`` fields and ``vertex_count`` summarise the one-sided
+    ``distance_inner_to_outer_mm`` field over all inner vertices: the quantity
+    the original MaCRUISE stores as ``whole_thickness`` and whose plain mean it
+    reports as ``mean_thickness``.
+    """
 
     inner_surface: SurfaceMesh
     central_surface: SurfaceMesh | None
     mean_mm: float
     standard_deviation_mm: float
     nonzero_vertex_count: int
+    inner_to_outer_mean_mm: float
+    inner_to_outer_standard_deviation_mm: float
+    vertex_count: int
 
 
 def levelset_subtraction_thickness(
@@ -236,10 +248,20 @@ def closest_point_thickness(
     count = int(nonzero.size)
     mean = float(nonzero.mean()) if count else float("nan")
     stdev = float(nonzero.std(ddof=1)) if count > 1 else (0.0 if count == 1 else float("nan"))
+    one_sided = np.asarray(distance_inner_to_outer, dtype=np.float64)
+    vertex_count = int(one_sided.size)
+    one_sided_mean = float(one_sided.mean()) if vertex_count else float("nan")
+    one_sided_stdev = (
+        float(one_sided.std(ddof=1)) if vertex_count > 1
+        else (0.0 if vertex_count == 1 else float("nan"))
+    )
     return SurfaceThicknessResult(
         inner_with_data,
         central_with_data,
         mean,
         stdev,
         count,
+        one_sided_mean,
+        one_sided_stdev,
+        vertex_count,
     )

@@ -540,6 +540,8 @@ def test_plus_full_run_is_restartable_from_raw_inputs_to_terminal_outputs(tmp_pa
     assert metrics["spatial_convention"] == "RAS"
     assert metrics["surface_units"] == "mm"
     assert np.isfinite(metrics["surface"]["mean_mm"])
+    assert np.isfinite(metrics["surface_inner_to_outer"]["mean_mm"])
+    assert metrics["surface_inner_to_outer"]["vertex_count"] > 0
     # The source-correct Atlas_BrainTissueMask now preserves tissue through
     # fusion, so this workflow fixture has actual inner/outer sign crossings.
     # Validate that the reported volume statistics are present and finite;

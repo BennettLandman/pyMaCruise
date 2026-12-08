@@ -485,9 +485,17 @@ def run_plus_file_workflow(
                 "available": crossing_voxels > 0,
             },
             "surface": {
+                "method": "symmetric closest-point distance from inner to outer surface",
                 "mean_mm": finite_metric(post.thickness.surface.mean_mm),
                 "standard_deviation_mm": finite_metric(post.thickness.surface.standard_deviation_mm),
                 "nonzero_vertex_count": post.thickness.surface.nonzero_vertex_count,
+            },
+            # Original MaCRUISE whole_thickness / mean_thickness definition.
+            "surface_inner_to_outer": {
+                "method": "one-sided closest-point distance from each inner vertex to the outer surface, averaged over all inner vertices",
+                "mean_mm": finite_metric(post.thickness.surface.inner_to_outer_mean_mm),
+                "standard_deviation_mm": finite_metric(post.thickness.surface.inner_to_outer_standard_deviation_mm),
+                "vertex_count": post.thickness.surface.vertex_count,
             },
         })
         tail_outputs["thickness_metrics"] = metrics

@@ -19,6 +19,7 @@ import numpy as np
 from scipy.io import loadmat
 
 from pymacruise.surfaces import read_legacy_vtk
+from pymacruise.thickness import closest_point_thickness
 from pymacruise.validation import (
     dice_coefficient, label_dice_scores, mesh_surface_distance_metrics,
     voxel_error_metrics,
@@ -337,23 +338,50 @@ def compare(args) -> dict:
         }
     ext_mat = loadmat(external["surface_thickness_mat"])
     py_metrics = json.loads(python["surface_thickness_mat"].read_text())
-    if "whole_thickness" not in ext_mat or "surface" not in py_metrics:
-        raise ValueError("Thickness summary is missing required whole_thickness/surface data")
-    ext_thickness = np.asarray(ext_mat["whole_thickness"]).ravel()
-    # Current Python reports aggregate thickness metrics, not per-vertex samples.
+    if "whole_thickness" not in ext_mat:
+        raise ValueError("External thickness MAT file is missing whole_thickness")
+    ext_thickness = np.asarray(ext_mat["whole_thickness"], dtype=np.float64).ravel()
+    _distribution(ext_thickness)
+    # whole_thickness is the one-sided inner-to-outer closest-point distance
+    # over all inner vertices; compare it with the same Python quantity, not
+    # the symmetric "surface" summary (outbound and return distance averaged).
+    py_summary = py_metrics.get("surface_inner_to_outer")
+    if py_summary is not None:
+        py_source = "thickness metrics surface_inner_to_outer"
+    else:
+        # Runs written before the one-sided summary existed: measure it on the
+        # run's own inner/outer meshes with the same thickness operator.
+        result = closest_point_thickness(
+            read_legacy_vtk(python["inner_surface"], input_frame="RAS"),
+            read_legacy_vtk(python["outer_surface"], input_frame="RAS"),
+        )
+        py_summary = {
+            "mean_mm": result.inner_to_outer_mean_mm,
+            "standard_deviation_mm": result.inner_to_outer_standard_deviation_mm,
+            "vertex_count": result.vertex_count,
+        }
+        py_source = "recomputed distance_inner_to_outer_mm from the Python inner/outer surfaces"
+    if py_summary.get("mean_mm") is None or py_summary.get("standard_deviation_mm") is None:
+        raise ValueError("Python inner-to-outer thickness summary is unavailable")
     report["products"]["surface_thickness"] = {
         "external": str(external["surface_thickness_mat"]),
         "external_sha256": sha256(external["surface_thickness_mat"]),
+        "external_field": "whole_thickness",
         "python": str(python["surface_thickness_mat"]),
         "python_sha256": sha256(python["surface_thickness_mat"]),
+        "python_quantity_source": py_source,
+        "definition": "one-sided closest-point distance from each inner vertex to the outer surface, over all inner vertices",
         "external_distribution": _distribution(ext_thickness),
-        "python_summary": py_metrics["surface"],
+        "python_summary": py_summary,
         "summary_absolute_errors": {
-            "mean_mm": abs(float(py_metrics["surface"]["mean_mm"]) - float(np.mean(ext_thickness))),
-            "standard_deviation_mm": abs(float(py_metrics["surface"]["standard_deviation_mm"]) - float(np.std(ext_thickness))),
-            "sample_count": abs(int(py_metrics["surface"]["nonzero_vertex_count"]) - int(ext_thickness.size)),
+            "mean_mm": abs(float(py_summary["mean_mm"]) - float(np.mean(ext_thickness))),
+            "standard_deviation_mm": abs(
+                float(py_summary["standard_deviation_mm"])
+                - (float(np.std(ext_thickness, ddof=1)) if ext_thickness.size > 1 else 0.0)
+            ),
+            "sample_count": abs(int(py_summary["vertex_count"]) - int(ext_thickness.size)),
         },
-        "vertexwise_comparison": "unavailable: the current Python thickness manifest stores aggregates only",
+        "vertexwise_comparison": "unavailable: independently generated meshes have no established vertex correspondence",
     }
     report["segmentation_and_surface_gates_passed"] = (
         report["products"]["segmentation"]["passed"]
