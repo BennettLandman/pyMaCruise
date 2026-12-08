@@ -84,7 +84,10 @@ def test_plus_comparator_accepts_complete_synthetic_self_comparison(tmp_path: Pa
         write_legacy_vtk(mesh, path)
         outputs[name] = path
     metrics = surface_root / "thickness.json"
-    metrics.write_text(json.dumps({"surface": {"mean_mm": 1., "standard_deviation_mm": 0., "nonzero_vertex_count": len(mesh.vertices)}}))
+    metrics.write_text(json.dumps({
+        "surface": {"mean_mm": .85, "standard_deviation_mm": .1, "nonzero_vertex_count": len(mesh.vertices)},
+        "surface_inner_to_outer": {"mean_mm": 1., "standard_deviation_mm": 0., "vertex_count": len(mesh.vertices)},
+    }))
     outputs["thickness_metrics"] = metrics
     surface_manifest = surface_root / "run.json"
     surface_manifest.write_text(json.dumps({
@@ -173,7 +176,14 @@ def test_plus_comparator_accepts_complete_synthetic_self_comparison(tmp_path: Pa
     assert all(report["products"][name]["hausdorff_mm"] == 0.0 for name in (
         "inner_surface", "central_surface", "outer_surface",
     ))
-    assert "vertexwise_comparison" in report["products"]["surface_thickness"]
+    thickness = report["products"]["surface_thickness"]
+    assert "vertexwise_comparison" in thickness
+    # whole_thickness is compared with the one-sided summary, not the
+    # symmetric "surface" entry (mean 0.85 in this fixture).
+    assert thickness["python_quantity_source"] == "thickness metrics surface_inner_to_outer"
+    assert thickness["summary_absolute_errors"] == {
+        "mean_mm": 0.0, "standard_deviation_mm": 0.0, "sample_count": 0,
+    }
 
 
 def test_plus_comparator_rejects_incomplete_active_products(tmp_path: Path) -> None:

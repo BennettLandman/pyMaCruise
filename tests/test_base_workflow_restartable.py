@@ -284,6 +284,11 @@ def test_base_config_run_is_end_to_end_restartable_and_stage_checked(
     assert thickness_summary["coordinate_frame"] == "RAS"
     assert thickness_summary["levelset_thickness"]["crossing_voxel_count"] > 0
     assert thickness_summary["surface_thickness"]["nonzero_vertex_count"] > 0
+    one_sided = np.asarray(measured_inner.point_data["distance_inner_to_outer_mm"], dtype=np.float64)
+    assert thickness_summary["surface_thickness_inner_to_outer"]["vertex_count"] == one_sided.size
+    assert thickness_summary["surface_thickness_inner_to_outer"]["mean_mm"] == pytest.approx(
+        one_sided.mean(), abs=1e-6
+    )
 
     hashes_before = {
         Path(record["path"]).name: record["sha256"]

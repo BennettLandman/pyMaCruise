@@ -171,7 +171,7 @@ set -e
 printf '%s\n' "$comparison_status" > "$PLUS_KIT/comparison-exit-code.txt"
 ```
 
-For your own case, replace the four input paths with the same files used to prepare the kit. Exit 0 means segmentation/surface numeric gates passed, 1 means a numeric gate failed, and 2 means the tool could not perform a valid comparison. Every report leaves overall port acceptance unverified; inspect thickness, transforms, preprocessing, atlas representation and omitted comparisons separately.
+For your own case, replace the four input paths with the same files used to prepare the kit. Exit 0 means segmentation/surface numeric gates passed, 1 means a numeric gate failed, and 2 means the tool could not perform a valid comparison. Surface thickness compares the original's `whole_thickness` with the Python run's one-sided `surface_inner_to_outer` summary (recomputed from the Python inner/outer meshes for runs written before that summary existed), not the symmetric `surface` summary. Every report leaves overall port acceptance unverified; inspect thickness, transforms, preprocessing, atlas representation and omitted comparisons separately.
 
 `--atlas-policy strict` is the default and rejects different descriptor/payload bytes. Java raw versus Python NIfTI resources necessarily differ. The explicit exploratory `report-differences` policy records these discrepancies and computes product metrics without claiming atlas equivalence. It never relaxes input identity, output hashes, physical grids or numeric thresholds. Preserve native and adapted atlas manifests for a separate representation audit. Do not promote an exploratory numeric pass to source-equivalence acceptance.
 

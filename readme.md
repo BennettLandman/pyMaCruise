@@ -189,7 +189,7 @@ the manifest records paths, settings, hashes, and stage status.
 | `native-export/.../{inner,central,outer}.nii.gz` | Level sets; their zero contours define the inner, central, and outer cortical surfaces. |
 | `native-export/.../*_surface.vtk` | Scientific surface meshes in RAS+ millimetres; load as model/surface data in a viewer that supports legacy VTK. |
 | `native-export/.../thickness_levelset.nii.gz` | Voxelwise thickness product. |
-| `native-export/.../inner_surface_thickness.vtk` and `thickness_summary.json` | Per-vertex thickness on the inner mesh and summary measurements. JSON `null` with `available: false` means no valid measurement was available, not a measured zero. |
+| `native-export/.../inner_surface_thickness.vtk` and `thickness_summary.json` | Per-vertex thickness on the inner mesh and summary measurements. `surface_thickness_inner_to_outer` matches the original MaCRUISE `mean_thickness`; `surface_thickness` is a symmetric statistic kept for compatibility (see [`docs/cli-help.md`](docs/cli-help.md#pymacruise-base-surface-thickness)). JSON `null` with `available: false` means no valid measurement was available, not a measured zero. |
 
 Saved image products use compressed NIfTI (`.nii.gz`). Final native-export
 images preserve the original T1 storage axes and affine; working images use

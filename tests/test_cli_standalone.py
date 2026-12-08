@@ -218,3 +218,5 @@ def test_surface_and_thickness_cli_match_public_apis_on_committed_phantoms(tmp_p
             measured_inner.point_data[field_name], expected_values, rtol=0, atol=5e-6
         )
     assert f"nonzero_vertices={expected_surface_thickness.nonzero_vertex_count}" in stdout
+    assert "Mean inner-to-outer thickness (original MaCRUISE mean_thickness)=" in stdout
+    assert f"vertices={expected_surface_thickness.vertex_count}" in stdout

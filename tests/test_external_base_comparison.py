@@ -79,7 +79,8 @@ def case(tmp_path, *, oblique=False, surface_offset=0.0):
     savemat(external / 'Thickness/target_image_GMimg_innerVol_thickness.mat', {'whole_thickness': np.ones(4)})
     path = run / 'stages/surface-thickness/attempt-02/inner_surface_thickness.vtk'
     write_legacy_vtk(SurfaceMesh(nib.affines.apply_affine(working, vertices), faces,
-                               point_data={'mean_thickness_mm': np.ones(4)}), path)
+                               point_data={'distance_inner_to_outer_mm': np.ones(4),
+                                           'mean_thickness_mm': np.full(4, 0.85)}), path)
     record('surface-thickness', path)
     if oblique:
         for role, values in (('t1', t1_values), ('maseg', labels)):
@@ -102,6 +103,16 @@ def test_identical_products_follow_active_attempt_and_keep_acceptance_unverified
     assert result['comparisons']['segmentation']['minimum_dice'] == 1.0
     assert 'attempt-02' in result['comparisons']['segmentation']['python_file']
     assert result['overall_port_acceptance'] == 'unverified'
+
+
+def test_surface_thickness_compares_whole_thickness_with_one_sided_distance(tmp_path):
+    result = module.compare(case(tmp_path))
+    thickness = result['comparisons']['surface_thickness']
+    assert thickness['external_field'] == 'whole_thickness'
+    assert thickness['python_field'] == 'distance_inner_to_outer_mm'
+    # The symmetric mean_thickness_mm (0.85 in the fixture) must not be used.
+    assert thickness['python_distribution']['mean_mm'] == 1.0
+    assert thickness['mean_difference_mm'] == 0.0
 
 
 def test_known_surface_offset_fails_mean_distance_gate(tmp_path):

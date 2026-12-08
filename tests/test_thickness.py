@@ -99,6 +99,42 @@ def test_closest_point_thickness_reports_bidirectional_triangle_distances() -> N
     assert np.all(central_data["nearest_inner_vertex_index"] < len(inner.vertices))
 
 
+def test_inner_to_outer_summary_matches_original_macruise_definition() -> None:
+    """The original reports mean(whole_thickness) over ALL inner vertices,
+    where whole_thickness is the one-sided inner-to-outer distance."""
+    inner = _load_surface("inner")
+    outer = _load_surface("outer")
+
+    result = closest_point_thickness(inner, outer)
+
+    one_sided = np.asarray(
+        result.inner_surface.point_data["distance_inner_to_outer_mm"], dtype=np.float64
+    )
+    assert result.vertex_count == len(inner.vertices) == one_sided.size
+    assert result.inner_to_outer_mean_mm == pytest.approx(float(one_sided.mean()), abs=0, rel=1e-12)
+    assert result.inner_to_outer_standard_deviation_mm == pytest.approx(
+        float(one_sided.std(ddof=1)), abs=0, rel=1e-12
+    )
+    assert result.inner_to_outer_mean_mm == pytest.approx(2.0, abs=0.08)
+
+
+def test_inner_to_outer_summary_keeps_zero_distance_vertices() -> None:
+    # Coincident surfaces: every one-sided distance is zero. The symmetric
+    # summary drops zero vertices (and is undefined); the original-compatible
+    # summary averages all vertices, as MaCRUISE's mean(whole_thickness) does.
+    vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=float)
+    faces = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]])
+    mesh = SurfaceMesh(vertices, faces)
+
+    result = closest_point_thickness(mesh, mesh)
+
+    assert result.nonzero_vertex_count == 0
+    assert np.isnan(result.mean_mm)
+    assert result.vertex_count == 4
+    assert result.inner_to_outer_mean_mm == 0.0
+    assert result.inner_to_outer_standard_deviation_mm == 0.0
+
+
 def test_point3f_vertex_distance_uses_java_float32_sum_order() -> None:
     query = np.asarray([17.125, -8.25, 31.5], dtype=np.float64)
     candidates = np.asarray(

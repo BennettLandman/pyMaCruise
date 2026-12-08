@@ -216,6 +216,13 @@ def test_identical_terminal_products_pass_segmentation_and_surface_gates(tmp_pat
     assert result["segmentation_and_surface_gates_passed"]
     assert result["products"]["segmentation"]["minimum_dice"] == 1.0
     assert result["overall_port_acceptance"] == "unverified"
+    # This fixture's metrics predate the one-sided summary, so the comparator
+    # measures distance_inner_to_outer_mm on the Python meshes instead of
+    # falling back to the symmetric "surface" summary.
+    thickness = result["products"]["surface_thickness"]
+    assert thickness["python_quantity_source"].startswith("recomputed distance_inner_to_outer_mm")
+    assert thickness["python_summary"]["vertex_count"] == 4
+    assert thickness["summary_absolute_errors"]["sample_count"] == 0
 
 
 def test_atlasem_enabled_run_requires_and_accepts_atlas_stage(tmp_path: Path):
