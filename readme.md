@@ -93,14 +93,15 @@ output folder. For the selected source-profile settings and bundled human
 example, follow the [Python BASE checks](docs/testing/python-base-checks.md).
 That guide includes input hash checks and the complete command. BASE defaults
 use full numerical settings and legacy working geometry; final volumes return
-to the original T1 grid and meshes use physical RAS+ millimetres. Version 0.1.6
+to the original T1 grid and meshes use physical RAS+ millimetres. Version 0.1.7
 retains mask-before-axial interpolation, LPS Dura processing, v3.2 hemisphere
 separation and upward topology correction, with the optional TGDM bound unset.
 N4 defaults to the installed backend's current unmasked policy; explicit
 `--n4-estimation-mask legacy-otsu` selects historical automatic Otsu estimation.
 The policy is recorded and checked during resume. The tester bundle adds a
 portable launcher, dependency constraints, original-output comparison and
-feedback collection. See the [0.1.6 tester release report](docs/reports/tester-release-0.1.6-2026-10-29.md).
+feedback collection. See the [0.1.6 tester release report](docs/reports/tester-release-0.1.6-2026-10-29.md)
+and the [0.1.7 release notes](docs/reports/release-0.1.7-2026-12-08.md) for the changes since.
 
 For a quick installation check, run the small synthetic example from the
 repository root (its deliberately short iteration limits are not suitable for

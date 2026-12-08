@@ -40,7 +40,7 @@ def command(inputs,output,atlas,*,resume=False,n4_estimation_mask='all'):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input-dir',type=Path,default=Path('inputs'))
-    parser.add_argument('--output-dir',type=Path,default=Path('outputs_pymacruise_0.1.6'))
+    parser.add_argument('--output-dir',type=Path,default=Path('outputs_pymacruise_0.1.7'))
     parser.add_argument('--resume',action='store_true')
     parser.add_argument('--n4-estimation-mask',choices=('all','legacy-otsu'),default='all')
     args = parser.parse_args(argv)
