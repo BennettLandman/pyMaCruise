@@ -90,7 +90,7 @@ def compare(run,source,*,surfaces=False,report_path=None):
     save()
     if surfaces:
         from pymacruise.jist_intersector import JistSurfaceTree
-        from pymacruise.surfaces import read_legacy_vtk
+        from pymacruise.surfaces import find_surface_product, read_legacy_vtk, read_surface
         from pymacruise.validation import mesh_topology_metrics
         for name in ('inner','central','outer'):
             print('Comparing',name,'surface: all vertices against opposite triangles.',flush=True)
@@ -102,7 +102,7 @@ def compare(run,source,*,surfaces=False,report_path=None):
             if asc.shape!=world.shape:raise ValueError('Original raw VTK and FreeView ASC have different vertex counts')
             frame_error=float(np.linalg.norm(asc-world,axis=1).max())
             if not np.isfinite(frame_error) or frame_error>=2e-5:raise ValueError('Original VTK voxel-to-RAS mapping does not match the supplied ASC; inspect this source version’s coordinate convention')
-            new=read_legacy_vtk(files[name+'_surface.vtk'])
+            new=read_surface(find_surface_product(files.values(), name+'_surface'))
             tree=JistSurfaceTree(new.vertices,new.faces);_,da,_=tree.query_many(world);del tree
             tree=JistSurfaceTree(world,old.faces);_,db,_=tree.query_many(new.vertices);del tree
             mean=float((da.mean()+db.mean())/2);maximum=float(max(da.max(),db.max()))

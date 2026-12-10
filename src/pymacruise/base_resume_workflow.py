@@ -30,7 +30,7 @@ from pymacruise.base_workflow import (
 from pymacruise.cli import main as cli_main
 from pymacruise.contracts import has_finite_integer_values
 from pymacruise.image_io import normalize_image_to_ras
-from pymacruise.surfaces import read_legacy_vtk
+from pymacruise.surfaces import BASE_SURFACE_STEMS, read_surface, resolve_surface_format
 
 
 _V3_CROP_EDGE_WIDTH = 5
@@ -592,7 +592,7 @@ def _validate_source_run(source_manifest_path: Path) -> tuple[dict[str, Any], di
 
 def run_base_resume_from_toads(
     *, source_run: str | Path, maseg_path: str | Path, output_dir: str | Path,
-    resume: bool = False,
+    resume: bool = False, surface_format: str | None = None,
 ) -> Path:
     """Run the base-workflow tail from a verified ``toads-second`` checkpoint."""
     source_run = Path(source_run).expanduser().resolve()
@@ -652,11 +652,14 @@ def run_base_resume_from_toads(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest.get("run_signature") != signature:
             raise ValueError("Cannot resume: imported source run, MaSeg, or tail settings changed")
+        surface_format = resolve_surface_format(surface_format, existing_run=manifest)
     else:
         if resume:
             raise FileNotFoundError(f"Cannot resume; no tail manifest exists: {manifest_path}")
+        surface_format = resolve_surface_format(surface_format)
         manifest = {
             **payload,
+            "surface_format": surface_format,
             "run_signature": signature,
             "implementation_signature": implementation,
             "status": "running",
@@ -668,7 +671,9 @@ def run_base_resume_from_toads(
     if manifest.get("implementation_signature") != implementation:
         manifest["previous_implementation_signature"] = manifest.get("implementation_signature")
         manifest["implementation_signature"] = implementation
+    manifest["surface_format"] = surface_format
     manifest["status"] = "running"
+    surface_files = tuple(f"{stem}.{surface_format}" for stem in BASE_SURFACE_STEMS)
     _write_manifest(manifest_path, manifest)
 
     expected_stage_signatures: dict[str, str] = {}
@@ -732,8 +737,8 @@ def run_base_resume_from_toads(
                 if gvf.shape != (*cropped[0].shape, 3) or not np.allclose(gvf.affine, cropped[0].affine, rtol=0, atol=1e-4):
                     raise RuntimeError("CRUISE GVF product does not share the cropped grid")
             if name == "surface-thickness":
-                for filename in ("inner_surface.vtk", "central_surface.vtk", "outer_surface.vtk", "inner_surface_thickness.vtk"):
-                    mesh = read_legacy_vtk(stage_dir / filename)
+                for filename in surface_files:
+                    mesh = read_surface(stage_dir / filename)
                     if mesh.coordinate_frame != "RAS" or mesh.units != "mm":
                         raise RuntimeError(f"Surface product does not declare RAS millimetres: {filename}")
                     if mesh.vertices.ndim != 2 or mesh.vertices.shape[1] != 3 or not np.isfinite(mesh.vertices).all():
@@ -791,10 +796,11 @@ def run_base_resume_from_toads(
         "--outer-levelset", str(core["outer.nii.gz"]), "--source-faithful", "--output", "{STAGE}/SEG_refine.nii.gz",
         "--summary", "{STAGE}/SEG_refine-summary.json",
     ], [maseg_path, core["inner.nii.gz"], core["outer.nii.gz"]])
-    surface_names = ("inner_surface.vtk", "central_surface.vtk", "outer_surface.vtk", "inner_surface_thickness.vtk", "thickness_levelset.nii.gz", "thickness_summary.json", "provenance.json")
+    surface_names = (*surface_files, "thickness_levelset.nii.gz", "thickness_summary.json", "provenance.json")
     surfaces = execute_stage("surface-thickness", surface_names, [
         "base-surface-thickness", "--inner-levelset", str(core["inner.nii.gz"]), "--central-levelset", str(core["central.nii.gz"]),
-        "--outer-levelset", str(core["outer.nii.gz"]), "--output-dir", "{STAGE}", "--provenance", "{STAGE}/provenance.json",
+        "--outer-levelset", str(core["outer.nii.gz"]), "--output-dir", "{STAGE}",
+        "--surface-format", surface_format, "--provenance", "{STAGE}/provenance.json",
     ], [core[n] for n in ("inner.nii.gz", "central.nii.gz", "outer.nii.gz")])
     # Recheck both the immutable source checkpoint and every tail-stage record
     # before sealing the manifest. This catches upstream edits during execution

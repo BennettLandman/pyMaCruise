@@ -17,7 +17,7 @@ import nibabel as nib
 import numpy as np
 from scipy.io import loadmat
 
-from pymacruise.surfaces import read_legacy_vtk
+from pymacruise.surfaces import find_surface_product, read_legacy_vtk, read_surface
 from pymacruise.validation import (
     dice_coefficient, label_dice_scores, mesh_surface_distance_metrics,
     voxel_error_metrics,
@@ -94,6 +94,9 @@ def compare(args) -> dict:
         if len(paths) != 1:
             raise ValueError(f'Expected one active {stage}/{filename}')
         return paths[0]
+
+    surface_stage = 'native-export' if native_export else 'surface-thickness'
+    surface_products = tuple(Path(record['path']) for record in manifest['stages'][surface_stage]['outputs'])
 
     info = json.loads(args.reference_info.read_text())
     if info.get('exit_code') != 0 or not info.get('image'):
@@ -223,9 +226,9 @@ def compare(args) -> dict:
 
     for name in ('inner', 'central', 'outer'):
         src_path = source / f'Surfaces/target_image_GMimg_{name}Surf.vtk'
-        py_path = active('surface-thickness', f'{name}_surface.vtk')
+        py_path = find_surface_product(surface_products, f'{name}_surface')
         src_mesh = read_legacy_vtk(src_path, input_frame='RAS')
-        py_mesh = read_legacy_vtk(py_path, input_frame='RAS')
+        py_mesh = read_surface(py_path, input_frame='RAS')
         src_vertices = src_mesh.vertices
         py_vertices = py_mesh.vertices
         if args.source_mesh_frame == 'voxel':
@@ -243,8 +246,8 @@ def compare(args) -> dict:
     mat_path = source / 'Thickness/target_image_GMimg_innerVol_thickness.mat'
     if not mat_path.is_file():
         raise ValueError(f'Missing external surface thickness MAT file: {mat_path}')
-    scalar_path = active('surface-thickness', 'inner_surface_thickness.vtk')
-    scalar_mesh = read_legacy_vtk(scalar_path, input_frame='RAS')
+    scalar_path = find_surface_product(surface_products, 'inner_surface_thickness')
+    scalar_mesh = read_surface(scalar_path, input_frame='RAS')
     src_sample = loadmat(mat_path)['whole_thickness'].ravel()
     # The original's whole_thickness is the one-sided closest-point distance
     # from each inner vertex to the outer surface (all inner vertices). The

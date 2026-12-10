@@ -15,7 +15,7 @@ from pymacruise.cropping import (
     find_crop_parameters,
 )
 from pymacruise.plus_file_workflow import run_plus_file_workflow
-from pymacruise.surfaces import read_legacy_vtk
+from pymacruise.surfaces import read_surface
 
 
 FIXTURE = Path(__file__).parent / "data/synthetic/plus_pre_tgdm_composition"
@@ -90,6 +90,7 @@ def test_plus_file_workflow_runs_resumes_and_repairs_invalid_tail(
     assert first.resumed_stages == ()
     manifest = json.loads(first.manifest_path.read_text())
     assert manifest["status"] == "complete"
+    assert manifest["surface_format"] == "vtp"
     assert manifest["settings"]["tgdm_optional_brain_mask_level_set"] == (
         "omitted_per_selected_MaTGDMcrop_wrapper"
     )
@@ -114,8 +115,9 @@ def test_plus_file_workflow_runs_resumes_and_repairs_invalid_tail(
             assert nib.aff2axcodes(image.affine) == ("R", "A", "S")
             assert image.shape == segmentation.shape
             assert np.isfinite(np.asarray(image.dataobj)).all()
-        elif path.suffix == ".vtk":
-            mesh = read_legacy_vtk(path)
+        elif name.endswith("_surface"):
+            assert path.suffix == ".vtp"
+            mesh = read_surface(path)
             assert mesh.coordinate_frame == "RAS"
             assert mesh.units == "mm"
             assert np.isfinite(mesh.vertices).all()

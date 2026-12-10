@@ -10,7 +10,7 @@ from pymacruise.base_native_export import (
     NATIVE_OUTPUT_NAMES, export_base_native_outputs, restore_image_to_original_grid,
 )
 from pymacruise.image_io import orient_to_ras_without_obliquity, regrid_to_orthogonal_ras
-from pymacruise.surfaces import SurfaceMesh, read_legacy_vtk, write_legacy_vtk
+from pymacruise.surfaces import SurfaceMesh, read_surface, write_legacy_vtk
 
 
 def original_image(*, nonras=False):
@@ -111,7 +111,7 @@ def test_complete_native_export_retains_grid_surface_geometry_and_thickness(tmp_
         if name.endswith('.nii.gz'):
             assert_native(nib.load(path), original)
     assert np.issubdtype(nib.load(paths['SEG_refine.nii.gz']).get_data_dtype(), np.integer)
-    final_mesh = read_legacy_vtk(paths['inner_surface_thickness.vtk'])
+    final_mesh = read_surface(paths['inner_surface_thickness.vtp'])
     expected_affine = nib.as_closest_canonical(original).affine if orientation_only else working.affine
     np.testing.assert_allclose(final_mesh.vertices, nib.affines.apply_affine(expected_affine, voxel_vertices), atol=1e-6)
     np.testing.assert_array_equal(final_mesh.faces, faces)

@@ -14,6 +14,51 @@ The corrected terminal synthetic PLUS case also compares Java JIST and the Pytho
 
 Synthetic analytic checks cover spheres and ellipsoids, including closed two-manifold edges, Euler characteristic, winding, millimetre bounds, oblique affine handling, RAS normalization, LPS conversion, and VTK round trips. Historical scikit-image comparisons remain useful for documenting the rejected alternative but do not describe the production method.
 
-## Scope
+## Surface I/O
 
-ASCII legacy VTK triangular `POLYDATA` and GIFTI geometry with vertex measurements are read and written here. See [GIFTI surfaces and measurements](gifti.md) for conversion, metadata, label tables, coordinate transforms, and precision limits. This module handles scientific mesh data, not visualization or rendering. The repository uses NumPy/SciPy for mesh geometry and closest-point thickness; it has no VTK/PyVista rendering requirement. Whole-workflow Java equivalence and real-human PLUS acceptance remain separate validation targets.
+New BASE and PLUS runs and standalone BASE surface exports default to
+compressed VTK XML (`.vtp`).
+
+| `--surface-format` | Extension | Encoding |
+| --- | --- | --- |
+| `vtp` | `.vtp` | VTK XML PolyData with zlib-compressed binary arrays and float64 coordinates and vertex measurements |
+| `vtk` | `.vtk` | ASCII legacy VTK PolyData |
+| `vtk.gz` | `.vtk.gz` | The same legacy VTK text in a gzip wrapper, a non-standard VTK file format |
+| `gii` | `.gii` | GIFTI, with float32 coordinates and support for GIFTI intents, labels, and metadata |
+
+### Change the output format
+
+Pass `--surface-format vtk`, `--surface-format vtk.gz`, or
+`--surface-format gii` to `base-run`, `base-resume-from-toads`,
+`base-surface-thickness`, `base-native-export`, `plus-run`, or `plus-full-run`.
+Omit the flag to use VTP for new runs. Use `--help` on any of those commands
+to see the choices.
+
+For `workflow-run --config config.json`, add the setting to the existing
+`run_options` object. In a BASE config, use
+`"run_options": {"surface_format": "vtk.gz"}`. In a PLUS config, use
+`"run_options": {"plus": {"surface_format": "vtk.gz"}}`. Keep any other
+options already in those objects.
+
+Resuming an existing run uses its recorded format. Older checkpoints without
+a format entry use `.vtk`. To change the format of finished surfaces, convert
+them directly. The filename extension also selects the format for
+`surface-extract` and `thickness-surface`.
+
+```sh
+pymacruise surface-convert --input inner_surface_thickness.vtp \
+  --output inner_surface_thickness.vtk.gz
+```
+
+For a viewer that expects plain legacy VTK, use `.vtk` or decompress
+`.vtk.gz` with `gunzip -k inner_surface_thickness.vtk.gz`.
+
+### Coordinates and vertex data
+
+The VTP writer records RAS+ millimetres in VTK `FieldData`. For external VTK
+files without a frame tag, pass `--input-frame RAS` or `--input-frame LPS`
+during conversion or inspection. The VTP reader accepts single-piece
+triangular PolyData with ASCII, binary, or appended numeric arrays using
+zlib or no compression. See [GIFTI surfaces and measurements](gifti.md) for
+GIFTI-specific metadata and precision. Mesh I/O and closest-point thickness
+run without a VTK or PyVista installation.

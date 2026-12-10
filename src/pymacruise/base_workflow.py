@@ -29,6 +29,7 @@ from pymacruise.image_io import (
     regrid_to_orthogonal_ras,
     save_nifti_ras,
 )
+from pymacruise.surfaces import BASE_SURFACE_STEMS, resolve_surface_format
 
 
 # Same-grid inputs whose affines agree with the T1 within this absolute
@@ -114,6 +115,7 @@ class BaseRunOptions:
     wm_iso_level: float = 0.5
     ace_use_updated_csf_in_ace: int = 2
     source_faithful_refinement: bool = True
+    surface_format: str | None = None
 
     def effective_tgdm_iterations(self) -> tuple[int, int, int]:
         """Resolve per-surface overrides, common override, then source defaults."""
@@ -412,6 +414,7 @@ def run_base_workflow(
     atlas_conversion_audit = _find_atlas_conversion_audit(atlas_root)
 
     settings = asdict(options)
+    surface_format = resolve_surface_format(settings.pop("surface_format"))
     membership_level = settings.pop("dura_membership_level")
     count_values = [
         value for key, value in settings.items()
@@ -591,6 +594,7 @@ def run_base_workflow(
     materialized_audit = run_atlas.parent / "CONVERSION_AUDIT.json"
     if manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        surface_format = resolve_surface_format(options.surface_format, existing_run=manifest)
         if manifest.get("run_signature") != signature:
             legacy_keys = (
                 "schema_version",
@@ -620,6 +624,7 @@ def run_base_workflow(
             print(f"Resume: no {manifest_path.name} in {output_dir}; starting a fresh run.")
         manifest = {
             **signature_payload,
+            "surface_format": surface_format,
             "run_signature": signature,
             "implementation_signature": implementation_signature,
             "status": "running",
@@ -646,6 +651,7 @@ def run_base_workflow(
             ],
         }
         _write_manifest(manifest_path, manifest)
+    manifest["surface_format"] = surface_format
     manifest["derived_resources"] = [
         {"path": str(run_atlas), "sha256": _sha256(run_atlas)},
         *regridded_resources,
@@ -1011,10 +1017,7 @@ def run_base_workflow(
         core_files["outer.nii.gz"],
     ]
     surface_output_names = (
-        "inner_surface.vtk",
-        "central_surface.vtk",
-        "outer_surface.vtk",
-        "inner_surface_thickness.vtk",
+        *(f"{stem}.{surface_format}" for stem in BASE_SURFACE_STEMS),
         "thickness_levelset.nii.gz",
         "thickness_summary.json",
         "provenance.json",
@@ -1029,9 +1032,10 @@ def run_base_workflow(
         "--central-levelset", str(core_files["central.nii.gz"]),
         "--outer-levelset", str(core_files["outer.nii.gz"]),
         "--output-dir", "{STAGE}",
+        "--surface-format", surface_format,
         "--provenance", "{STAGE}/provenance.json",
     ], surface_dependencies)
-    from pymacruise.base_native_export import NATIVE_OUTPUT_NAMES
+    from pymacruise.base_native_export import native_output_names
 
     # Always deliver the original input lattice, regardless of the internal
     # orthogonal working grid or orientation-only compatibility processing.
@@ -1046,7 +1050,10 @@ def run_base_workflow(
     original_t1_path = Path(inputs["t1"])
     native_dependencies = [original_t1_path, t1_path, refined_output,
                            *surface_dependencies, *surface_files.values()]
-    native_outputs = [active_output("native-export", name, native_dependencies) for name in NATIVE_OUTPUT_NAMES]
+    native_outputs = [
+        active_output("native-export", name, native_dependencies)
+        for name in native_output_names(surface_format)
+    ]
     native_command = [
         "base-native-export", "--reference", str(original_t1_path),
         "--working-reference", str(t1_path), "--segmentation", str(refined_output),
@@ -1055,6 +1062,7 @@ def run_base_workflow(
         "--outer-levelset", str(core_files["outer.nii.gz"]),
         "--surface-dir", str(surface_files["thickness_levelset.nii.gz"].parent),
         "--output-dir", "{STAGE}",
+        "--surface-format", surface_format,
     ]
     if not options.regrid_inputs:
         native_command.append("--orientation-only")

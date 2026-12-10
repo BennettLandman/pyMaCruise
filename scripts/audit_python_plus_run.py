@@ -7,7 +7,7 @@ from pathlib import Path
 import nibabel as nib
 import numpy as np
 from pymacruise.plus_full_workflow import PLUS_STAGES
-from pymacruise.surfaces import read_legacy_vtk
+from pymacruise.surfaces import read_surface
 from compare_external_plus_run import _python_products, _records, sha256, verify_hash_records
 
 
@@ -79,7 +79,7 @@ def audit(root: Path) -> dict:
                     if not np.array_equal(values, np.rint(values)):
                         raise ValueError('Final segmentation is not integer-labelled')
         elif name.endswith('_surface'):
-            mesh = read_legacy_vtk(path, input_frame='RAS')
+            mesh = read_surface(path, input_frame='RAS')
             meshes[name] = {'vertices': len(mesh.vertices), 'triangles': len(mesh.faces)}
     return {
         'status': 'passed', 'scope': 'Python execution and output integrity; source agreement unverified',

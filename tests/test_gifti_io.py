@@ -1,4 +1,5 @@
 from dataclasses import replace
+import gzip
 import json
 from pathlib import Path
 
@@ -101,7 +102,7 @@ def test_malformed_or_ambiguous_files_are_rejected(mesh, tmp_path):
     nib.save(image, path)
     with pytest.raises(ValueError, match="homogeneous"):
         read_gifti(path)
-    with pytest.raises(ValueError, match=".vtk or .gii"):
+    with pytest.raises(ValueError, match=r"\.vtp, \.vtk, \.vtk\.gz, or \.gii"):
         write_surface(mesh, tmp_path / "mesh.obj")
 
 
@@ -116,8 +117,12 @@ def test_sparse_data_rejected_and_vertex_counts_checked(mesh, tmp_path):
             load_gifti_point_data(mesh, path)
 
 
-def test_cli_conversion_data_export_and_info(mesh, tmp_path, capsys):
-    vtk = write_surface(mesh, tmp_path / "source.vtk")
+@pytest.mark.parametrize("vtk_suffix", [".vtk", ".vtk.gz", ".vtp"])
+def test_cli_conversion_data_export_and_info(mesh, tmp_path, capsys, vtk_suffix):
+    vtk = write_surface(mesh, tmp_path / f"source{vtk_suffix}")
+    if vtk_suffix == ".vtk.gz":
+        plain = write_surface(mesh, tmp_path / "source.vtk")
+        assert gzip.decompress(vtk.read_bytes()) == plain.read_bytes()
     gifti = tmp_path / "surface.surf.gii"
     data = tmp_path / "metrics.shape.gii"
     provenance = tmp_path / "provenance.json"
@@ -125,24 +130,26 @@ def test_cli_conversion_data_export_and_info(mesh, tmp_path, capsys):
                  "--data-output", str(data), "--provenance", str(provenance)]) == 0
     assert json.loads(provenance.read_text())["outputs"]["point_data"] == str(data)
     assert len(nib.load(data).darrays) == 2
-    assert main(["surface-convert", "--input", str(gifti), "--output", str(tmp_path / "back.vtk"),
+    converted = tmp_path / f"back{vtk_suffix}"
+    assert main(["surface-convert", "--input", str(gifti), "--output", str(converted),
                  "--provenance", str(provenance)]) == 0
     capsys.readouterr()
-    assert main(["surface-info", "--input", str(gifti)]) == 0
+    assert main(["surface-info", "--input", str(converted)]) == 0
     info = json.loads(capsys.readouterr().out)
     assert info["vertex_count"] == 4
     assert info["point_data"]["thickness_mm"]["shape"] == [4]
 
 
-def test_cli_extract_and_thickness_gifti(tmp_path):
+@pytest.mark.parametrize("suffix", [".surf.gii", ".vtp", ".vtk.gz"])
+def test_cli_extract_and_thickness(tmp_path, suffix):
     fixtures = Path(__file__).parent / "data/synthetic/surfaces/thickness"
     for name in ("inner", "outer"):
         assert main(["surface-extract", "--level-set", str(fixtures / f"{name}.nii.gz"),
-                     "--output", str(tmp_path / f"{name}.surf.gii")]) == 0
-    output = tmp_path / "thickness.surf.gii"
-    assert main(["thickness-surface", "--inner", str(tmp_path / "inner.surf.gii"),
-                 "--outer", str(tmp_path / "outer.surf.gii"), "--inner-output", str(output)]) == 0
-    measured = read_gifti(output)
+                     "--output", str(tmp_path / f"{name}{suffix}")]) == 0
+    output = tmp_path / f"thickness{suffix}"
+    assert main(["thickness-surface", "--inner", str(tmp_path / f"inner{suffix}"),
+                 "--outer", str(tmp_path / f"outer{suffix}"), "--inner-output", str(output)]) == 0
+    measured = read_surface(output)
     assert "mean_thickness_mm" in measured.point_data
     assert np.isfinite(measured.point_data["mean_thickness_mm"]).all()
 
@@ -153,7 +160,7 @@ def test_open_triangle_surface_supported(tmp_path):
     np.testing.assert_array_equal(restored.faces, mesh.faces)
 
 
-@pytest.mark.parametrize("format", ["vtk", "gii"])
+@pytest.mark.parametrize("format", [None, "vtk", "vtk.gz", "gii"])
 def test_base_surface_thickness_output_format(tmp_path, format):
     fixtures = Path(__file__).parent / "data/synthetic/surfaces/thickness"
     output = tmp_path / "products"
@@ -161,9 +168,9 @@ def test_base_surface_thickness_output_format(tmp_path, format):
     assert main(["base-surface-thickness", "--inner-levelset", str(fixtures / "inner.nii.gz"),
                  "--central-levelset", str(fixtures / "central.nii.gz"),
                  "--outer-levelset", str(fixtures / "outer.nii.gz"),
-                 "--output-dir", str(output), "--surface-format", format,
-                 "--provenance", str(provenance)]) == 0
-    surface = output / f"inner_surface_thickness.{format}"
+                 "--output-dir", str(output), "--provenance", str(provenance),
+                 *(["--surface-format", format] if format else [])]) == 0
+    surface = output / f"inner_surface_thickness.{format or 'vtp'}"
     point_data = read_surface(surface).point_data
     assert "mean_thickness_mm" in point_data
     summary = json.loads((output / "thickness_summary.json").read_text())

@@ -181,7 +181,7 @@ coordinates/sampling, not the reconstruction's anatomical quality.
 ```text
 pymacruise base-surface-thickness --inner-levelset INNER.nii.gz \
   --central-levelset CENTRAL.nii.gz --outer-levelset OUTER.nii.gz \
-  --output-dir OUTPUT_DIR [--surface-format vtk|gii] [--provenance RUN.json]
+  --output-dir OUTPUT_DIR [--surface-format vtp|vtk|vtk.gz|gii] [--provenance RUN.json]
 ```
 
 This stage adapter accepts finite 3D `.nii.gz` level sets, reorients non-RAS
@@ -190,7 +190,9 @@ one physical grid. It extracts all three scientific meshes, computes the
 selected absolute level-set subtraction thickness volume, and writes the
 selected closest-point thickness values on the inner surface. Mesh point
 coordinates are RAS+ millimetres; the thickness volume is RAS `.nii.gz`.
-Surface outputs default to VTK; `--surface-format gii` selects GIFTI.
+Surface outputs default to compressed VTK XML (`.vtp`). See [surface format
+overrides](surface-extraction.md#change-the-output-format) for BASE and PLUS CLI
+flags and JSON settings. `vtk.gz` wraps legacy ASCII VTK in gzip.
 `thickness_summary.json` records means, sample standard deviations,
 crossing/vertex counts, and the source-derived JIST connectivity-18 surface
 method. Undefined summary values are represented as JSON `null`. This
@@ -437,7 +439,7 @@ See
 
 Image inputs and outputs for these commands use `.nii.gz`. The image APIs
 normalize inputs to RAS and warn when they reorient an input. Surface
-coordinates are RAS+ millimetres and use tagged ASCII legacy VTK. These
+coordinates are RAS+ millimetres and use tagged compressed VTK XML by default. These
 commands expose selected standalone stages; they do not assemble the complete
 base MaCRUISE or LesionTOADS pipelines.
 
@@ -530,14 +532,15 @@ RAS-oriented `stripped_t1.nii.gz`, `corrected_white_matter.nii.gz`,
 ### `pymacruise surface-extract`
 
 ```text
-pymacruise surface-extract --level-set LEVELSET.nii.gz --output SURFACE.vtk \
+pymacruise surface-extract --level-set LEVELSET.nii.gz --output SURFACE.vtp \
   [--level VALUE] [--provenance RUN.json]
 ```
 
 Reads a finite 3D scalar level set and writes a triangular RAS+ millimetre
-surface as `.vtk` or `.surf.gii`. The isovalue defaults to zero. The VTK
-header declares coordinate frame and units. See [GIFTI support](gifti.md) for
-`surface-convert`, `surface-info`, separate vertex measurements, and metadata.
+surface as `.vtp`, `.vtk`, `.vtk.gz`, or `.surf.gii`. The isovalue defaults to zero.
+`surface-convert` and `surface-info` accept the same formats. See
+[surface I/O](surface-extraction.md#surface-io) and [GIFTI support](gifti.md)
+for coordinate tags and vertex measurements.
 
 ### `pymacruise thickness-levelset`
 
@@ -553,13 +556,14 @@ deviation, and crossing-voxel count for the selected iso-level (default 0).
 ### `pymacruise thickness-surface`
 
 ```text
-pymacruise thickness-surface --inner INNER.vtk --outer OUTER.vtk \
-  --inner-output INNER-MEASURED.vtk [--central CENTRAL.vtk \
-  --central-output CENTRAL-MEASURED.vtk] [--provenance RUN.json]
+pymacruise thickness-surface --inner INNER.vtp --outer OUTER.vtp \
+  --inner-output INNER-MEASURED.vtp [--central CENTRAL.vtp \
+  --central-output CENTRAL-MEASURED.vtp] [--provenance RUN.json]
 ```
 
-Inputs may be GIFTI `.surf.gii` or triangular ASCII legacy VTK with a declared RAS/LPS frame.
-Outputs accept `.vtk` or `.gii`.
+Inputs and outputs accept GIFTI (`.surf.gii`), triangular ASCII legacy VTK
+(`.vtk` or gzip-wrapped `.vtk.gz`), and VTK XML (`.vtp`). VTK inputs must
+have a declared frame.
 Writes closest-surface point measurements into output meshes and prints
 summary statistics: the symmetric `mean_thickness_mm` mean over nonzero
 vertices, then the original-MaCRUISE-compatible `distance_inner_to_outer_mm`

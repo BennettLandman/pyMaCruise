@@ -31,7 +31,7 @@ from pymacruise.lesion_post_loop_outputs import (
 from pymacruise.plus_lesion_inputs import prepare_plus_lesion_inputs
 from pymacruise.plus_pipeline import PlusPipelineOptions, run_plus_post_tgdm_stages
 from pymacruise.plus_topology_composition import run_plus_topology_and_tgdm
-from pymacruise.surfaces import write_legacy_vtk
+from pymacruise.surfaces import resolve_surface_format, write_surface
 from pymacruise.tgdm import TGDMMaCRUISEImageResult
 
 
@@ -175,6 +175,7 @@ def run_plus_file_workflow(
     dura_transfer_mode: str = "physical-affine",
     options: PlusPipelineOptions = PlusPipelineOptions(),
     resume: bool = False,
+    surface_format: str | None = None,
 ) -> PlusFileWorkflowResult:
     """Run the file-based plus continuation and resume verified stages.
 
@@ -241,6 +242,7 @@ def run_plus_file_workflow(
         if not resume:
             raise FileExistsError(f"Plus run manifest exists; use resume=True: {manifest_path}")
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        surface_format = resolve_surface_format(surface_format, existing_run=manifest)
         if manifest.get("run_signature") != run_signature:
             manifest["previous_run_signature"] = manifest.get("run_signature")
             manifest["run_signature"] = run_signature
@@ -249,6 +251,7 @@ def run_plus_file_workflow(
     else:
         if resume:
             raise FileNotFoundError(f"Cannot resume; no plus run manifest exists: {manifest_path}")
+        surface_format = resolve_surface_format(surface_format)
         manifest = {
             "schema_version": 1,
             "workflow": "plus downstream from P39 Dura products",
@@ -257,6 +260,7 @@ def run_plus_file_workflow(
             "run_signature": run_signature,
             "inputs": input_records,
             "settings": settings,
+            "surface_format": surface_format,
             "equivalence_note": "Synthetic file-based composition; full source workflow equivalence is unvalidated.",
             "stages": {},
             "history": [],
@@ -266,6 +270,7 @@ def run_plus_file_workflow(
     # A process may have died during any stage of a previously complete run.
     # Persist the active state before validating/recomputing checkpoints so a
     # failed resume cannot leave a misleading top-level `complete` status.
+    manifest["surface_format"] = surface_format
     manifest["status"] = "running"
     _write_json(manifest_path, manifest)
 
@@ -463,8 +468,8 @@ def run_plus_file_workflow(
             ("central_surface", post.surfaces.central),
             ("outer_surface", post.surfaces.outer),
         ):
-            path = root_attempt / f"{name}.vtk"
-            write_legacy_vtk(mesh, path)
+            path = root_attempt / f"{name}.{surface_format}"
+            write_surface(mesh, path)
             tail_outputs[name] = path
         metrics = root_attempt / "thickness.json"
         def finite_metric(value: float) -> float | None:

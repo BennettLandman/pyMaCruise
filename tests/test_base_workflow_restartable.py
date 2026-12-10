@@ -17,7 +17,7 @@ from pymacruise.base_workflow import (
     run_base_workflow,
 )
 from pymacruise import workflow
-from pymacruise.surfaces import read_legacy_vtk
+from pymacruise.surfaces import read_surface
 
 
 ROOT = Path(__file__).parent
@@ -265,16 +265,17 @@ def test_base_config_run_is_end_to_end_restartable_and_stage_checked(
 
     surface_stage = manifest["stages"]["surface-thickness"]
     surface_files = {Path(item["path"]).name: Path(item["path"]) for item in surface_stage["outputs"]}
+    assert manifest["surface_format"] == "vtp"
     assert set(surface_files) == {
-        "inner_surface.vtk", "central_surface.vtk", "outer_surface.vtk",
-        "inner_surface_thickness.vtk", "thickness_levelset.nii.gz",
+        "inner_surface.vtp", "central_surface.vtp", "outer_surface.vtp",
+        "inner_surface_thickness.vtp", "thickness_levelset.nii.gz",
         "thickness_summary.json", "provenance.json", "stage.log",
     }
-    for name in ("inner_surface.vtk", "central_surface.vtk", "outer_surface.vtk"):
-        mesh = read_legacy_vtk(surface_files[name])
+    for name in ("inner_surface.vtp", "central_surface.vtp", "outer_surface.vtp"):
+        mesh = read_surface(surface_files[name])
         assert mesh.coordinate_frame == "RAS"
         assert mesh.units == "mm"
-    measured_inner = read_legacy_vtk(surface_files["inner_surface_thickness.vtk"])
+    measured_inner = read_surface(surface_files["inner_surface_thickness.vtp"])
     assert "mean_thickness_mm" in measured_inner.point_data
     thickness_image = nib.load(str(surface_files["thickness_levelset.nii.gz"]))
     assert thickness_image.shape == reference.shape

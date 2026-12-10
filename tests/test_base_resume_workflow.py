@@ -11,7 +11,7 @@ import pytest
 from pymacruise import base_resume_workflow as resume_module
 from pymacruise.base_resume_workflow import run_base_resume_from_toads
 from pymacruise.cli import main
-from pymacruise.surfaces import SurfaceMesh, write_legacy_vtk
+from pymacruise.surfaces import SurfaceMesh, write_surface
 
 
 def _hash(path: Path) -> str:
@@ -179,8 +179,9 @@ def _install_fake_cli(monkeypatch, t1_path: Path) -> list[list[str]]:
                 vertices=np.asarray([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=float),
                 faces=np.asarray([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]], dtype=np.int64),
             )
-            for name in ("inner_surface.vtk", "central_surface.vtk", "outer_surface.vtk", "inner_surface_thickness.vtk"):
-                write_legacy_vtk(mesh, output_dir / name)
+            surface_format = command[command.index("--surface-format") + 1]
+            for name in ("inner_surface", "central_surface", "outer_surface", "inner_surface_thickness"):
+                write_surface(mesh, output_dir / f"{name}.{surface_format}")
             _save(output_dir / "thickness_levelset.nii.gz", np.zeros(shape, dtype=np.float32), affine)
             (output_dir / "thickness_summary.json").write_text('{"fixture":true}\n')
             (output_dir / "provenance.json").write_text('{"fixture":true}\n')
@@ -192,14 +193,18 @@ def _install_fake_cli(monkeypatch, t1_path: Path) -> list[list[str]]:
     return calls
 
 
-def test_tail_imports_hashed_upstream_and_resumes_verified_stages(tmp_path, monkeypatch):
+@pytest.mark.parametrize("surface_format", [None, "vtk"])
+def test_tail_imports_hashed_upstream_and_resumes_verified_stages(tmp_path, monkeypatch, surface_format):
     source, maseg = _source_run(tmp_path)
     calls = _install_fake_cli(monkeypatch, tmp_path / "source-t1.nii.gz")
     output = tmp_path / "tail-run"
-    manifest_path = run_base_resume_from_toads(source_run=source, maseg_path=maseg, output_dir=output)
+    manifest_path = run_base_resume_from_toads(
+        source_run=source, maseg_path=maseg, output_dir=output, surface_format=surface_format,
+    )
     manifest = json.loads(manifest_path.read_text())
     assert manifest["workflow_profile"] == "base-resume-from-toads"
     assert manifest["status"] == "complete"
+    assert manifest["surface_format"] == (surface_format or "vtp")
     assert manifest["source_toads_second"]["source_stage"] == "toads-second"
     assert manifest["source_toads_second"]["source_stage_outputs"]
     profile = manifest["source_toads_second"]["selected_v3_profile_match"]
@@ -236,10 +241,19 @@ def test_tail_imports_hashed_upstream_and_resumes_verified_stages(tmp_path, monk
     assert core_command[core_command.index("--tgdm-central-iterations") + 1] == "7"
     assert "--source-faithful" in manifest["stages"]["maseg-refinement"]["command"]
     count = len(calls)
+    if surface_format == "vtk":
+        # Old manifests lack this key, but must still resume as legacy VTK.
+        manifest.pop("surface_format")
+        manifest_path.write_text(json.dumps(manifest))
     assert run_base_resume_from_toads(
         source_run=source, maseg_path=maseg, output_dir=output, resume=True
     ) == manifest_path
     assert len(calls) == count
+    with pytest.raises(ValueError, match="Cannot resume with a different surface format"):
+        run_base_resume_from_toads(
+            source_run=source, maseg_path=maseg, output_dir=output,
+            resume=True, surface_format="vtk.gz",
+        )
 
 
 def test_tail_records_match_for_selected_v3_upstream_settings(tmp_path, monkeypatch):

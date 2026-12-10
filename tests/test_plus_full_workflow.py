@@ -13,6 +13,7 @@ from pymacruise.cli import build_parser, main
 from pymacruise.image_io import is_axis_aligned_ras_grid
 from pymacruise.lesion_dura_outputs import generate_lesion_dura_removal_outputs
 from pymacruise.spatial_transfer import transfer_to_reference_space
+from pymacruise.surfaces import read_surface
 from pymacruise import workflow
 from pymacruise import plus_full_workflow as plus_full_workflow_module
 
@@ -518,6 +519,7 @@ def test_plus_full_run_is_restartable_from_raw_inputs_to_terminal_outputs(tmp_pa
         "inner_level_set", "central_level_set", "outer_level_set", "thickness_volume",
         "inner_surface", "central_surface", "outer_surface", "thickness_metrics",
     }
+    assert repaired_dura_top["surface_format"] == "vtp"
     top_outputs = repaired_dura_top["final_outputs"]
     assert {
         name.removeprefix("plus_")
@@ -528,13 +530,17 @@ def test_plus_full_run_is_restartable_from_raw_inputs_to_terminal_outputs(tmp_pa
         record = top_outputs[f"plus_{name}"]
         artifact = Path(record["path"])
         assert _sha256(artifact) == record["sha256"]
-        if artifact.suffix == ".gz":
+        if name.endswith("_surface"):
+            assert artifact.suffix == ".vtp"
+            mesh = read_surface(artifact)
+            assert mesh.coordinate_frame == "RAS"
+            assert mesh.units == "mm"
+            assert mesh.vertices.shape[1] == mesh.faces.shape[1] == 3
+        else:
+            assert artifact.name.endswith(".nii.gz")
             image = nib.load(str(artifact))
             assert nib.aff2axcodes(image.affine) == ("R", "A", "S")
             assert np.isfinite(np.asarray(image.dataobj)).all()
-        else:
-            vtk = artifact.read_text()
-            assert "DATASET POLYDATA" in vtk and "POINTS " in vtk
     metrics_path = Path(top_outputs["plus_thickness_metrics"]["path"])
     metrics = json.loads(metrics_path.read_text())
     assert metrics["spatial_convention"] == "RAS"

@@ -31,8 +31,11 @@ from pymacruise.n4 import N4Config, N4DependencyError, n4_bias_correct
 from pymacruise.raw_preparation import prepare_raw
 from pymacruise.segmentation_refine import refine_segmentation_by_surfaces
 from pymacruise.surfaces import (
+    DEFAULT_SURFACE_FORMAT,
+    SURFACE_FORMATS,
     extract_levelset_surface,
     read_surface,
+    surface_format_for_path,
     write_surface,
 )
 from pymacruise.gifti_io import load_gifti_point_data, write_gifti_point_data
@@ -429,22 +432,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_provenance_option(toads)
 
-    surface = commands.add_parser("surface-extract", help="extract a RAS-mm level-set surface as VTK or GIFTI")
+    surface = commands.add_parser("surface-extract", help="extract a RAS-mm level-set surface")
     surface.add_argument("--level-set", required=True, type=Path)
-    surface.add_argument("--output", required=True, type=Path, help="legacy VTK .vtk or GIFTI .surf.gii output")
+    surface.add_argument("--output", required=True, type=Path, help=".vtp, .vtk, .vtk.gz, or .surf.gii")
     surface.add_argument("--level", type=float, default=0.0)
     _add_provenance_option(surface)
 
-    convert = commands.add_parser("surface-convert", help="convert VTK/GIFTI surfaces and vertex measurements")
+    convert = commands.add_parser("surface-convert", help="convert surfaces and vertex measurements")
     convert.add_argument("--input", required=True, type=Path)
-    convert.add_argument("--output", required=True, type=Path, help=".vtk or .surf.gii")
+    convert.add_argument("--output", required=True, type=Path, help=".vtp, .vtk, .vtk.gz, or .surf.gii")
     convert.add_argument("--input-frame", choices=("RAS", "LPS"), help="required for untagged VTK inputs")
     convert.add_argument("--point-data", action="append", default=[], type=Path,
                          help="attach dense GIFTI data with matching vertex order (repeatable)")
     convert.add_argument("--data-output", type=Path, help="also export vertex data without geometry as .shape.gii")
     _add_provenance_option(convert)
 
-    info = commands.add_parser("surface-info", help="inspect VTK/GIFTI geometry, metadata, and vertex fields as JSON")
+    info = commands.add_parser("surface-info", help="inspect surface geometry, metadata, and vertex fields as JSON")
     info.add_argument("--input", required=True, type=Path)
     info.add_argument("--input-frame", choices=("RAS", "LPS"))
     info.add_argument("--output", type=Path, help="optional JSON file (also printed to stdout)")
@@ -459,7 +462,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_provenance_option(level_thickness)
 
     surface_thickness = commands.add_parser(
-        "thickness-surface", help="compute closest-point thickness on RAS-mm VTK/GIFTI meshes"
+        "thickness-surface", help="compute closest-point thickness on RAS-mm surface meshes"
     )
     surface_thickness.add_argument("--inner", required=True, type=Path)
     surface_thickness.add_argument("--outer", required=True, type=Path)
@@ -476,7 +479,7 @@ def build_parser() -> argparse.ArgumentParser:
     base_surface_thickness.add_argument("--central-levelset", required=True, type=Path)
     base_surface_thickness.add_argument("--outer-levelset", required=True, type=Path)
     base_surface_thickness.add_argument("--output-dir", required=True, type=Path)
-    base_surface_thickness.add_argument("--surface-format", choices=("vtk", "gii"), default="vtk")
+    _add_surface_format_option(base_surface_thickness, default=DEFAULT_SURFACE_FORMAT)
     _add_provenance_option(base_surface_thickness)
 
     workflow_preflight = commands.add_parser(
@@ -507,6 +510,7 @@ def build_parser() -> argparse.ArgumentParser:
     base_run.add_argument("--atlas-descriptor", required=True, type=Path)
     base_run.add_argument("--maseg", required=True, type=Path, help="same-grid MaSeg labels for cleanup and surface refinement")
     base_run.add_argument("--output-dir", required=True, type=Path)
+    _add_surface_format_option(base_run)
     base_run.add_argument(
         "--resume", action="store_true",
         help="continue from verified stage outputs in run.json; starts a fresh run if the output folder has no run.json",
@@ -561,6 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
     for flag in ("reference", "working-reference", "segmentation", "inner-levelset",
                  "central-levelset", "outer-levelset", "surface-dir", "output-dir"):
         native_export.add_argument("--" + flag, required=True, type=Path)
+    _add_surface_format_option(native_export, default=DEFAULT_SURFACE_FORMAT)
     native_export.add_argument(
         "--orientation-only", action="store_true",
         help="invert a recorded no-regrid axis-only working geometry instead of physical resampling",
@@ -573,6 +578,7 @@ def build_parser() -> argparse.ArgumentParser:
     base_resume.add_argument("--source-run", required=True, type=Path, help="completed source run.json; read only")
     base_resume.add_argument("--maseg", required=True, type=Path, help="same-grid MaSeg labels .nii.gz")
     base_resume.add_argument("--output-dir", required=True, type=Path, help="distinct tail-run directory")
+    _add_surface_format_option(base_resume)
     base_resume.add_argument("--resume", action="store_true", help="resume verified tail stages from the tail run.json")
 
     plus_register = commands.add_parser(
@@ -741,6 +747,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     plus_full.add_argument("--output-dir", required=True, type=Path)
+    _add_surface_format_option(plus_full)
     plus_full.add_argument(
         "--regrid-inputs",
         action=argparse.BooleanOptionalAction,
@@ -810,6 +817,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     plus_run.add_argument("--brain-mask", required=True, type=Path)
     plus_run.add_argument("--output-dir", required=True, type=Path)
+    _add_surface_format_option(plus_run)
     plus_run.add_argument(
         "--dura-transfer-mode",
         choices=("physical-affine", "jist-unchanged"),
@@ -829,6 +837,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
     )
     return parser
+
+
+def _add_surface_format_option(parser: argparse.ArgumentParser, *, default: str | None = None) -> None:
+    help_text = f"surface output format (default for new outputs: {DEFAULT_SURFACE_FORMAT})"
+    if default is None:
+        help_text += "; resumed runs use the recorded format"
+    parser.add_argument("--surface-format", choices=SURFACE_FORMATS, default=default, help=help_text)
 
 
 def _add_provenance_option(parser: argparse.ArgumentParser) -> None:
@@ -1027,6 +1042,7 @@ def main(argv: list[str] | None = None) -> int:
                     wm_iso_level=args.wm_iso_level,
                     ace_use_updated_csf_in_ace=args.ace_use_updated_csf_in_ace,
                     source_faithful_refinement=args.source_faithful_refinement,
+                    surface_format=args.surface_format,
                 ),
             )
         except RunExistsError as error:
@@ -1042,6 +1058,7 @@ def main(argv: list[str] | None = None) -> int:
             central_path=args.central_levelset, outer_path=args.outer_levelset,
             surface_dir=args.surface_dir, output_dir=args.output_dir,
             orientation_only=args.orientation_only,
+            surface_format=args.surface_format,
         )
         for path in paths.values():
             print(f"Wrote original-grid BASE product: {path}")
@@ -1053,6 +1070,7 @@ def main(argv: list[str] | None = None) -> int:
             maseg_path=args.maseg,
             output_dir=args.output_dir,
             resume=args.resume,
+            surface_format=args.surface_format,
         )
         print(f"Base tail complete: {manifest_path} (source TOADS outputs imported and hash-verified)")
     elif args.command == "plus-register-flair":
@@ -1276,6 +1294,7 @@ def main(argv: list[str] | None = None) -> int:
             dura_transfer_mode=args.dura_transfer_mode,
             resume=args.resume,
             stop_after_stage=args.stop_after_stage,
+            surface_format=args.surface_format,
         )
         from pymacruise.plus_full_workflow import PlusWorkflowCheckpoint
         if isinstance(result, PlusWorkflowCheckpoint):
@@ -1319,6 +1338,7 @@ def main(argv: list[str] | None = None) -> int:
                 refine_topology_by_maseg=args.refine_topology_by_maseg,
             ),
             resume=args.resume,
+            surface_format=args.surface_format,
         )
         print(f"Plus continuation complete: {result.manifest_path}")
         print(f"Verified stages skipped: {', '.join(result.resumed_stages) or 'none'}")
@@ -2457,8 +2477,7 @@ def main(argv: list[str] | None = None) -> int:
             outputs=output_paths,
         )
     elif args.command == "surface-extract":
-        if args.output.suffix.lower() not in (".vtk", ".gii"):
-            raise ValueError("Surface outputs must use .vtk or .gii")
+        surface_format_for_path(args.output)
         mesh = extract_levelset_surface(_load_nifti_gz(args.level_set), level=args.level)
         write_surface(mesh, args.output)
         print(f"Wrote {args.output} (RAS mm)")
@@ -2470,8 +2489,7 @@ def main(argv: list[str] | None = None) -> int:
             outputs={"surface": args.output},
         )
     elif args.command == "surface-convert":
-        if args.output.suffix.lower() not in (".vtk", ".gii"):
-            raise ValueError("Surface outputs must use .vtk or .gii")
+        surface_format_for_path(args.output)
         mesh = read_surface(args.input, input_frame=args.input_frame)
         for path in args.point_data:
             mesh = load_gifti_point_data(mesh, path)
@@ -2522,10 +2540,9 @@ def main(argv: list[str] | None = None) -> int:
             outputs={"thickness_volume": args.output},
         )
     elif args.command == "thickness-surface":
-        if args.inner_output.suffix.lower() not in (".vtk", ".gii"):
-            raise ValueError("Surface outputs must use .vtk or .gii")
-        if args.central_output is not None and args.central_output.suffix.lower() not in (".vtk", ".gii"):
-            raise ValueError("Surface outputs must use .vtk or .gii")
+        surface_format_for_path(args.inner_output)
+        if args.central_output is not None:
+            surface_format_for_path(args.central_output)
         inner = read_surface(args.inner)
         outer = read_surface(args.outer)
         central = None if args.central is None else read_surface(args.central)

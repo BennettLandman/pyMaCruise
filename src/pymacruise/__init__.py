@@ -82,6 +82,7 @@ from pymacruise.gifti_io import (
     load_gifti_point_data,
     write_gifti_point_data,
 )
+from pymacruise.vtp_io import read_vtp, write_vtp
 from pymacruise.thickness import (
     SurfaceThicknessResult,
     ThicknessVolumeResult,
@@ -241,6 +242,8 @@ __all__ = [
     "write_legacy_vtk",
     "read_surface",
     "write_surface",
+    "read_vtp",
+    "write_vtp",
     "read_gifti",
     "write_gifti",
     "load_gifti_point_data",

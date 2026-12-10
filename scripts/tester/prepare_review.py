@@ -7,7 +7,9 @@ import json
 from pathlib import Path
 import nibabel as nib
 import numpy as np
-from pymacruise.surfaces import SurfaceMesh, read_legacy_vtk, write_legacy_vtk
+from pymacruise.surfaces import (
+    SurfaceMesh, find_surface_product, read_legacy_vtk, read_surface, write_legacy_vtk,
+)
 
 
 def geometry_module():
@@ -66,7 +68,7 @@ def prepare(run, source, output, *, surfaces=True):
             if not np.isfinite(error) or error>=2e-5:
                 raise ValueError('Original raw VTK does not map to its ASC physical export')
             meshes['original_'+name]=SurfaceMesh(world,old.faces,point_data=old.point_data)
-            meshes['python_'+name]=read_legacy_vtk(products[name+'_surface.vtk'])
+            meshes['python_'+name]=read_surface(find_surface_product(products.values(), name+'_surface'))
             report['surfaces'][name]={'original_voxel_to_ASC_max_error_mm':error,
                 'faces_preserved':True,'original_vertices':len(world),
                 'python_vertices':len(meshes['python_'+name].vertices)}

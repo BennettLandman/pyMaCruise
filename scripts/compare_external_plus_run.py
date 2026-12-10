@@ -18,7 +18,7 @@ import nibabel as nib
 import numpy as np
 from scipy.io import loadmat
 
-from pymacruise.surfaces import read_legacy_vtk
+from pymacruise.surfaces import read_legacy_vtk, read_surface
 from pymacruise.thickness import closest_point_thickness
 from pymacruise.validation import (
     dice_coefficient, label_dice_scores, mesh_surface_distance_metrics,
@@ -325,7 +325,7 @@ def compare(args) -> dict:
 
     for name in MESHES:
         ext = read_legacy_vtk(external[name], input_frame="RAS")
-        py = read_legacy_vtk(python[name], input_frame="RAS")
+        py = read_surface(python[name], input_frame="RAS")
         ext_vertices = ext.vertices
         if source_mesh_frame == "voxel":
             ext_vertices = nib.affines.apply_affine(t1_img.affine, ext_vertices)
@@ -352,8 +352,8 @@ def compare(args) -> dict:
         # Runs written before the one-sided summary existed: measure it on the
         # run's own inner/outer meshes with the same thickness operator.
         result = closest_point_thickness(
-            read_legacy_vtk(python["inner_surface"], input_frame="RAS"),
-            read_legacy_vtk(python["outer_surface"], input_frame="RAS"),
+            read_surface(python["inner_surface"], input_frame="RAS"),
+            read_surface(python["outer_surface"], input_frame="RAS"),
         )
         py_summary = {
             "mean_mm": result.inner_to_outer_mean_mm,

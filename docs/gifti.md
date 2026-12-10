@@ -16,7 +16,7 @@ pymacruise surface-extract --level-set inner.nii.gz --output inner.surf.gii
 Convert an existing BASE or PLUS workflow output, retaining its vertex data:
 
 ```sh
-pymacruise surface-convert --input inner_surface_thickness.vtk \
+pymacruise surface-convert --input inner_surface_thickness.vtp \
   --output inner.surf.gii --data-output thickness.shape.gii \
   --provenance conversion.json
 pymacruise surface-info --input inner.surf.gii --output surface-info.json
@@ -48,9 +48,10 @@ pymacruise thickness-surface --inner inner.surf.gii --outer outer.surf.gii \
 ```
 
 `base-surface-thickness --surface-format gii` writes its four surface products
-as `.gii`; the default remains `vtk`. Complete restartable BASE/PLUS runs
-retain their existing VTK output contracts. Use `surface-convert` to export
-their surfaces afterward.
+as `.gii`. New BASE and PLUS runs default to compressed `.vtp`. Choose
+GIFTI for a new run with `--surface-format gii` or convert a completed run's
+products with `surface-convert`. See [surface I/O](surface-extraction.md#change-the-output-format)
+for the workflow configuration options.
 
 ## Python API
 
@@ -59,7 +60,7 @@ from pymacruise import (
     read_surface, write_surface, load_gifti_point_data, write_gifti_point_data,
 )
 
-mesh = read_surface("inner_surface_thickness.vtk")
+mesh = read_surface("inner_surface_thickness.vtp")
 write_surface(mesh, "inner.surf.gii")
 write_gifti_point_data(mesh, "thickness.shape.gii", names=["mean_thickness_mm"])
 mesh = load_gifti_point_data(read_surface("inner.surf.gii"), "regions.label.gii")

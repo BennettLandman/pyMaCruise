@@ -19,15 +19,57 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
+import gzip
 from importlib.resources import files
 import json
 from pathlib import Path
 import warnings
-from typing import Mapping
+from typing import Iterable, Mapping
 
 import nibabel as nib
 import numpy as np
 from pymacruise.image_io import normalize_image_to_ras
+
+
+DEFAULT_SURFACE_FORMAT = "vtp"
+SURFACE_FORMATS = ("vtp", "vtk", "vtk.gz", "gii")
+SURFACE_SUFFIX_ERROR = "Surface files must use .vtp, .vtk, .vtk.gz, or .gii"
+BASE_SURFACE_STEMS = ("inner_surface", "central_surface", "outer_surface", "inner_surface_thickness")
+
+
+def surface_format_for_path(path: str | Path) -> str:
+    """Identify the surface format from the complete filename suffix."""
+    name = Path(path).name.lower()
+    for surface_format in SURFACE_FORMATS:
+        if name.endswith(f".{surface_format}"):
+            return surface_format
+    raise ValueError(SURFACE_SUFFIX_ERROR)
+
+
+def resolve_surface_format(
+    requested: str | None, *, existing_run: Mapping[str, object] | None = None,
+) -> str:
+    """Default new runs to VTP and retain the format recorded by an existing run."""
+    if existing_run is None:
+        effective = DEFAULT_SURFACE_FORMAT if requested is None else requested
+    else:
+        # Manifests created before format selection always used legacy VTK.
+        effective = existing_run.get("surface_format", "vtk")
+        if requested is not None and requested != effective:
+            raise ValueError(f"Cannot resume with a different surface format; run uses {effective!r}")
+    if not isinstance(effective, str) or effective not in SURFACE_FORMATS:
+        raise ValueError(f"Surface format must be one of {', '.join(SURFACE_FORMATS)}")
+    return effective
+
+
+def find_surface_product(paths: Iterable[Path], stem: str) -> Path:
+    """Find a named surface product among paths from a directory or manifest."""
+    names = {f"{stem}.{surface_format}" for surface_format in SURFACE_FORMATS}
+    names.add(f"{stem}.surf.gii")
+    matches = [path for path in paths if path.name.lower() in names]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one surface product named {stem}, found {len(matches)}")
+    return matches[0]
 
 
 @dataclass(frozen=True)
@@ -288,12 +330,13 @@ def transform_surface_ras(mesh: SurfaceMesh, transform: np.ndarray) -> SurfaceMe
 
 
 def write_legacy_vtk(mesh: SurfaceMesh, path: str | Path) -> Path:
-    """Write a scientific mesh as an ASCII legacy VTK POLYDATA file."""
+    """Write ASCII legacy VTK POLYDATA, optionally wrapped in gzip."""
     destination = Path(path)
-    if destination.suffix.lower() != ".vtk":
-        raise ValueError("Scientific surface outputs must use the .vtk extension")
+    if not destination.name.lower().endswith((".vtk", ".vtk.gz")):
+        raise ValueError("Legacy VTK surface outputs must use .vtk or .vtk.gz")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("w", encoding="ascii", newline="\n") as stream:
+    open_text = gzip.open if destination.name.lower().endswith(".vtk.gz") else open
+    with open_text(destination, "wt", encoding="ascii", newline="\n") as stream:
         stream.write("# vtk DataFile Version 3.0\n")
         stream.write("PyMaCRUISE coordinate_frame=RAS units=mm\n")
         stream.write("ASCII\nDATASET POLYDATA\n")
@@ -321,14 +364,16 @@ def read_legacy_vtk(
     *,
     input_frame: str | None = None,
 ) -> SurfaceMesh:
-    """Read ASCII legacy VTK triangular POLYDATA and normalize frame to RAS.
+    """Read ASCII legacy VTK triangular POLYDATA, with optional gzip wrapping.
 
     A frame may be passed explicitly. Files produced here declare RAS in their
     title. Older untagged files require ``input_frame`` rather than silently
     guessing whether their coordinates are RAS or LPS.
     """
     source = Path(path)
-    lines = source.read_text(encoding="ascii").splitlines()
+    open_text = gzip.open if source.name.lower().endswith(".vtk.gz") else open
+    with open_text(source, "rt", encoding="ascii") as stream:
+        lines = stream.read().splitlines()
     if len(lines) < 5 or not lines[0].startswith("# vtk DataFile"):
         raise ValueError(f"Not a legacy VTK file: {source}")
     if lines[2].strip().upper() != "ASCII":
@@ -414,24 +459,26 @@ def read_legacy_vtk(
 
 
 def read_surface(path: str | Path, *, input_frame: str | None = None) -> SurfaceMesh:
-    """Read .vtk or .gii geometry and embedded per-vertex information."""
-    suffix = Path(path).suffix.lower()
-    if suffix == ".vtk":
+    """Read VTP, legacy VTK (plain or gzip), or GIFTI geometry and vertex data."""
+    surface_format = surface_format_for_path(path)
+    if surface_format in ("vtk", "vtk.gz"):
         return read_legacy_vtk(path, input_frame=input_frame)
-    if suffix == ".gii":
-        if input_frame is not None and input_frame.upper().replace("+", "") != "RAS":
-            raise ValueError("GIFTI uses RAS+ millimetres; input_frame must be RAS")
-        from pymacruise.gifti_io import read_gifti
-        return read_gifti(path)
-    raise ValueError("Surface files must use .vtk or .gii")
+    if surface_format == "vtp":
+        from pymacruise.vtp_io import read_vtp
+        return read_vtp(path, input_frame=input_frame)
+    if input_frame is not None and input_frame.upper().replace("+", "") != "RAS":
+        raise ValueError("GIFTI uses RAS+ millimetres; input_frame must be RAS")
+    from pymacruise.gifti_io import read_gifti
+    return read_gifti(path)
 
 
 def write_surface(mesh: SurfaceMesh, path: str | Path) -> Path:
-    """Write .vtk or .gii geometry and embedded per-vertex information."""
-    suffix = Path(path).suffix.lower()
-    if suffix == ".vtk":
+    """Write VTP, legacy VTK (plain or gzip), or GIFTI geometry and vertex data."""
+    surface_format = surface_format_for_path(path)
+    if surface_format in ("vtk", "vtk.gz"):
         return write_legacy_vtk(mesh, path)
-    if suffix == ".gii":
-        from pymacruise.gifti_io import write_gifti
-        return write_gifti(mesh, path)
-    raise ValueError("Surface files must use .vtk or .gii")
+    if surface_format == "vtp":
+        from pymacruise.vtp_io import write_vtp
+        return write_vtp(mesh, path)
+    from pymacruise.gifti_io import write_gifti
+    return write_gifti(mesh, path)

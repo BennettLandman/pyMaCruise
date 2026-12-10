@@ -9,15 +9,21 @@ import numpy as np
 from nibabel.processing import resample_from_to
 
 from pymacruise.image_io import normalize_image_to_ras
-from pymacruise.surfaces import read_legacy_vtk, transform_surface_ras, write_legacy_vtk
-
-
-NATIVE_OUTPUT_NAMES = (
-    "inner.nii.gz", "central.nii.gz", "outer.nii.gz", "SEG_refine.nii.gz",
-    "inner_surface.vtk", "central_surface.vtk", "outer_surface.vtk",
-    "inner_surface_thickness.vtk", "thickness_levelset.nii.gz",
-    "thickness_summary.json", "provenance.json",
+from pymacruise.surfaces import (
+    BASE_SURFACE_STEMS, DEFAULT_SURFACE_FORMAT, find_surface_product,
+    read_surface, resolve_surface_format, transform_surface_ras, write_surface,
 )
+
+
+def native_output_names(surface_format: str) -> tuple[str, ...]:
+    return (
+        "inner.nii.gz", "central.nii.gz", "outer.nii.gz", "SEG_refine.nii.gz",
+        *(f"{stem}.{surface_format}" for stem in BASE_SURFACE_STEMS),
+        "thickness_levelset.nii.gz", "thickness_summary.json", "provenance.json",
+    )
+
+
+NATIVE_OUTPUT_NAMES = native_output_names(DEFAULT_SURFACE_FORMAT)
 
 
 def _on_original_reference(reference, values, dtype):
@@ -82,9 +88,15 @@ def restore_image_to_original_grid(
 def export_base_native_outputs(
     *, reference_path, working_reference_path, segmentation_path,
     inner_path, central_path, outer_path, surface_dir, output_dir,
-    orientation_only=False,
+    orientation_only=False, surface_format: str = DEFAULT_SURFACE_FORMAT,
 ):
     """Export final products; retain intermediates and existing mesh topology."""
+    surface_format = resolve_surface_format(surface_format)
+    surface_files = tuple(path for path in Path(surface_dir).iterdir() if path.is_file())
+    surface_sources = {
+        f"{stem}.{surface_format}": find_surface_product(surface_files, stem)
+        for stem in BASE_SURFACE_STEMS
+    }
     reference = nib.load(str(reference_path))
     working = nib.load(str(working_reference_path))
     # Validate both forms while retaining the reference's original storage axes.
@@ -92,7 +104,7 @@ def export_base_native_outputs(
     normalize_image_to_ras(working, source_name="working output reference")
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
-    paths = {name: root / name for name in NATIVE_OUTPUT_NAMES}
+    paths = {name: root / name for name in native_output_names(surface_format)}
     if any(path.exists() for path in paths.values()):
         raise FileExistsError("Refusing to overwrite native BASE export products")
     sources = {"SEG_refine.nii.gz": Path(segmentation_path),
@@ -116,9 +128,9 @@ def export_base_native_outputs(
         canonical_reference.affine @ np.linalg.inv(working.affine)
         if orientation_only else np.eye(4)
     )
-    for name in ("inner_surface.vtk", "central_surface.vtk", "outer_surface.vtk", "inner_surface_thickness.vtk"):
-        mesh = read_legacy_vtk(Path(surface_dir) / name)
-        write_legacy_vtk(transform_surface_ras(mesh, transform), paths[name])
+    for name, source in surface_sources.items():
+        mesh = read_surface(source)
+        write_surface(transform_surface_ras(mesh, transform), paths[name])
     summary = json.loads((Path(surface_dir) / "thickness_summary.json").read_text())
     summary["native_export"] = {
         "reference": str(Path(reference_path).resolve()),
@@ -138,7 +150,7 @@ def export_base_native_outputs(
         "continuous_interpolation": "none" if orientation_only else "linear",
         "surface_transform_ras_mm": transform.tolist(),
         "surface_topology": "preserved; native fields sampled without remeshing",
-        "sources": {name: str(path.resolve()) for name, path in sources.items()},
+        "sources": {name: str(path.resolve()) for name, path in {**sources, **surface_sources}.items()},
         "outputs": {name: str(path.resolve()) for name, path in paths.items()},
     }
     paths["provenance.json"].write_text(json.dumps(provenance, indent=2, allow_nan=False) + "\n")

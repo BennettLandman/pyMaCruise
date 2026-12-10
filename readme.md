@@ -188,9 +188,9 @@ the manifest records paths, settings, hashes, and stage status.
 | `stages/*/attempt-NN/` | Intermediate NIfTI images, stage logs, provenance, and stage-specific JSON summaries. These are retained for restart and review. |
 | `native-export/.../SEG_refine.nii.gz` | Final integer MaSeg label refinement on the original T1 grid. |
 | `native-export/.../{inner,central,outer}.nii.gz` | Level sets; their zero contours define the inner, central, and outer cortical surfaces. |
-| `native-export/.../*_surface.vtk` | Scientific surface meshes in RAS+ millimetres; load as model/surface data in a viewer that supports legacy VTK. |
+| `native-export/.../*_surface.vtp` | Scientific surface meshes in RAS+ millimetres as compressed VTK XML. |
 | `native-export/.../thickness_levelset.nii.gz` | Voxelwise thickness product. |
-| `native-export/.../inner_surface_thickness.vtk` and `thickness_summary.json` | Per-vertex thickness on the inner mesh and summary measurements. `surface_thickness_inner_to_outer` matches the original MaCRUISE `mean_thickness`; `surface_thickness` is a symmetric statistic kept for compatibility (see [`docs/cli-help.md`](docs/cli-help.md#pymacruise-base-surface-thickness)). JSON `null` with `available: false` means no valid measurement was available, not a measured zero. |
+| `native-export/.../inner_surface_thickness.vtp` and `thickness_summary.json` | Per-vertex thickness on the inner mesh and summary measurements. `surface_thickness_inner_to_outer` matches the original MaCRUISE `mean_thickness`. `surface_thickness` is the symmetric statistic. JSON `null` with `available: false` indicates an unavailable measurement. [Thickness CLI](docs/cli-help.md#pymacruise-base-surface-thickness) |
 
 Saved image products use compressed NIfTI (`.nii.gz`). Final native-export
 images preserve the original T1 storage axes and affine; working images use
@@ -200,21 +200,24 @@ individually or rename them before you run a hash/provenance check.
 
 ### Visual review
 
-Use a medical-image viewer that can load NIfTI volumes and legacy VTK surfaces.
+Use a medical-image viewer that can load NIfTI volumes and VTK XML surfaces.
 Open the original input T1 first, then overlay the final native-export `SEG_refine.nii.gz`
 with label coloring and inspect axial, coronal, and sagittal slices. Add the
 inner, central, and outer level sets as contours or load the corresponding VTK
 files as surfaces. Review whether the contours and meshes align to the cortex,
 whether there are missing or disconnected regions, and whether the result is
 clipped. Load `thickness_levelset.nii.gz` as a scalar image to inspect spatial
-variation; the inner mesh's thickness values are in `inner_surface_thickness.vtk`.
+variation. The inner mesh's thickness values are in `inner_surface_thickness.vtp`.
 
 For viewers that use GIFTI, convert a workflow surface with
-`pymacruise surface-convert --input inner_surface_thickness.vtk --output inner.surf.gii`.
+`pymacruise surface-convert --input inner_surface_thickness.vtp --output inner.surf.gii`.
 Vertex measurements are included; `--data-output thickness.shape.gii` also
 writes them separately. Extraction and surface thickness commands accept GIFTI,
 and `surface-info` inspects geometry and vertex fields. See the
 [GIFTI guide](docs/gifti.md) for metadata, labels, and coordinate/precision details.
+New runs can select `--surface-format vtk`, `--surface-format vtk.gz`, or
+`--surface-format gii`. The `.vtk.gz` option is a non-standard gzip wrapper
+around legacy VTK. [Surface format flags and JSON settings](docs/surface-extraction.md#change-the-output-format)
 
 Use the original T1 for products listed in `final_outputs`. Intermediate
 working-stage products require their matching working T1 from `resources/`.

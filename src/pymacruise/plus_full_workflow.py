@@ -23,6 +23,7 @@ from pymacruise.lesion_atlas_priors import load_lesion_atlas_topology
 from pymacruise.n4 import N4Config
 from pymacruise.plus_maseg_cortical_checkpoint import run_plus_maseg_cortical_checkpoint
 from pymacruise.plus_file_workflow import run_plus_file_workflow
+from pymacruise.surfaces import resolve_surface_format
 from pymacruise.plus_pipeline import PlusPipelineOptions
 from pymacruise.plus_lesion_atlas_init import run_plus_lesion_initial_atlas_alignment_checkpoint
 from pymacruise.plus_lesion_crop import run_plus_lesion_crop_checkpoint
@@ -155,6 +156,7 @@ def run_plus_full_workflow(
     dura_transfer_mode: str = "physical-affine",
     resume: bool = False,
     stop_after_stage: str | None = None,
+    surface_format: str | None = None,
 ) -> PlusFullWorkflowResult | PlusWorkflowCheckpoint:
     """Run raw inputs through LesionTOADS and terminal CRUISE surface outputs.
 
@@ -294,6 +296,7 @@ def run_plus_full_workflow(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest.get("run_signature") != signature:
             raise ValueError("Cannot resume plus workflow: inputs or settings differ")
+        surface_format = resolve_surface_format(surface_format, existing_run=manifest)
         previous_implementation = manifest.get("implementation_signature")
         if previous_implementation == implementation_signature:
             stage_root = Path(manifest.get("stage_root", root)).resolve()
@@ -314,8 +317,10 @@ def run_plus_full_workflow(
     else:
         if resume:
             raise FileNotFoundError(f"Cannot resume; no plus workflow manifest exists: {manifest_path}")
+        surface_format = resolve_surface_format(surface_format)
         manifest = {
             **signature_data,
+            "surface_format": surface_format,
             "run_signature": signature,
             "implementation_signature": implementation_signature,
             "stage_root": str(root),
@@ -406,6 +411,7 @@ def run_plus_full_workflow(
 
     stage_root.mkdir(parents=True, exist_ok=True)
     manifest["implementation_signature"] = implementation_signature
+    manifest["surface_format"] = surface_format
     manifest["stage_root"] = str(stage_root)
     manifest["derived_resources"] = {
         "regridded_inputs": regridded_resources,
@@ -554,6 +560,7 @@ def run_plus_full_workflow(
                     dura_transfer_mode=dura_transfer_mode,
                     options=pipeline_options,
                     resume=child_resume,
+                    surface_format=surface_format,
                 )
             else:
                 surface = results["plus_surface_workflow"]
